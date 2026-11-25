@@ -1,0 +1,135 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "KINORA user preferences and cloud backup profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "User display name." },
+        "preferredLanguage": { "type": "string", "description": "Preferred language for AI suggestions and messages." },
+        "defaultReminderTimeMinutes": { "type": "integer", "description": "Default reminder time in minutes from midnight." },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "preferredLanguage", "defaultReminderTimeMinutes", "themeMode", "createdAt", "updatedAt"]
+    },
+    "SyncedContact": {
+      "title": "SyncedContact",
+      "description": "Personal relationship contact backed up to Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "fullName": { "type": "string" },
+        "phoneNumber": { "type": "string" },
+        "relationshipCategory": { "type": "string" },
+        "location": { "type": "string" },
+        "preferredChannel": { "type": "string" },
+        "preferredTimeMinutes": { "type": "integer" },
+        "frequency": { "type": "string" },
+        "customIntervalDays": { "type": "integer" },
+        "preferredDaysOfWeek": { "type": "string" },
+        "personalNotes": { "type": "string" },
+        "preferredLanguage": { "type": "string" },
+        "favorite": { "type": "boolean" },
+        "notificationsEnabled": { "type": "boolean" },
+        "callReminderEnabled": { "type": "boolean" },
+        "messageReminderEnabled": { "type": "boolean" },
+        "birthdayMonth": { "type": "integer" },
+        "birthdayDay": { "type": "integer" },
+        "birthdayYear": { "type": "integer" },
+        "lastContactedEpochMs": { "type": "integer" },
+        "nextReminderEpochMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "fullName", "phoneNumber", "relationshipCategory",
+        "preferredChannel", "preferredTimeMinutes", "frequency", "customIntervalDays",
+        "preferredDaysOfWeek", "favorite", "notificationsEnabled",
+        "callReminderEnabled", "messageReminderEnabled", "birthdayMonth",
+        "birthdayDay", "birthdayYear", "lastContactedEpochMs", "nextReminderEpochMs",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "SyncedLog": {
+      "title": "SyncedLog",
+      "description": "Communication interaction log backed up to Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "contactId": { "type": "string" },
+        "contactName": { "type": "string" },
+        "timestampEpochMs": { "type": "integer" },
+        "channel": { "type": "string" },
+        "notes": { "type": "string" },
+        "followUpEpochMs": { "type": "integer" },
+        "followUpNote": { "type": "string" },
+        "followUpDone": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "contactId", "contactName", "timestampEpochMs", "channel", "followUpEpochMs", "followUpDone", "createdAt", "updatedAt"]
+    },
+    "SyncedOccasion": {
+      "title": "SyncedOccasion",
+      "description": "Birthday or special occasion backed up to Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "contactId": { "type": "string" },
+        "contactName": { "type": "string" },
+        "title": { "type": "string" },
+        "occasionType": { "type": "string" },
+        "month": { "type": "integer" },
+        "day": { "type": "integer" },
+        "year": { "type": "integer" },
+        "advanceReminderDays": { "type": "integer" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "contactName", "title", "occasionType", "month", "day", "year", "advanceReminderDays", "createdAt", "updatedAt"]
+    },
+    "SyncedAiItem": {
+      "title": "SyncedAiItem",
+      "description": "Saved Gemini AI conversation starter or message.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "itemType": { "type": "string" },
+        "contactId": { "type": "string" },
+        "contactName": { "type": "string" },
+        "category": { "type": "string" },
+        "tone": { "type": "string" },
+        "content": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "itemType", "category", "content", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Per-user profile and backup preferences."
+    },
+    "/users/{userId}/contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/SyncedContact" },
+      "description": "User-owned relationship contacts."
+    },
+    "/users/{userId}/logs/{logId}": {
+      "schema": { "$ref": "#/entities/SyncedLog" },
+      "description": "User-owned communication history logs."
+    },
+    "/users/{userId}/occasions/{occasionId}": {
+      "schema": { "$ref": "#/entities/SyncedOccasion" },
+      "description": "User-owned birthdays and special occasions."
+    },
+    "/users/{userId}/saved_ai/{itemId}": {
+      "schema": { "$ref": "#/entities/SyncedAiItem" },
+      "description": "User-owned favourite AI conversation starters and messages."
+    }
+  }
+}

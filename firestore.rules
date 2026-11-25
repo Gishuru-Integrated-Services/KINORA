@@ -1,0 +1,230 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.displayName is string && data.displayName.size() <= 80 &&
+             data.preferredLanguage is string && data.preferredLanguage.size() >= 1 && data.preferredLanguage.size() <= 40 &&
+             data.defaultReminderTimeMinutes is int && data.defaultReminderTimeMinutes >= 0 && data.defaultReminderTimeMinutes <= 1439 &&
+             data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSyncedContact(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 80 &&
+             data.phoneNumber is string && data.phoneNumber.size() <= 32 &&
+             data.relationshipCategory is string && data.relationshipCategory.size() >= 1 && data.relationshipCategory.size() <= 50 &&
+             (!('location' in data) || (data.location is string && data.location.size() <= 80)) &&
+             data.preferredChannel is string && data.preferredChannel.size() >= 1 && data.preferredChannel.size() <= 30 &&
+             data.preferredTimeMinutes is int && data.preferredTimeMinutes >= 0 && data.preferredTimeMinutes <= 1439 &&
+             data.frequency is string && data.frequency.size() >= 1 && data.frequency.size() <= 30 &&
+             data.customIntervalDays is int && data.customIntervalDays >= 1 && data.customIntervalDays <= 365 &&
+             data.preferredDaysOfWeek is string && data.preferredDaysOfWeek.size() <= 30 &&
+             (!('personalNotes' in data) || (data.personalNotes is string && data.personalNotes.size() <= 1000)) &&
+             (!('preferredLanguage' in data) || (data.preferredLanguage is string && data.preferredLanguage.size() <= 40)) &&
+             data.favorite is bool &&
+             data.notificationsEnabled is bool &&
+             data.callReminderEnabled is bool &&
+             data.messageReminderEnabled is bool &&
+             data.birthdayMonth is int && data.birthdayMonth >= 0 && data.birthdayMonth <= 12 &&
+             data.birthdayDay is int && data.birthdayDay >= 0 && data.birthdayDay <= 31 &&
+             data.birthdayYear is int && data.birthdayYear >= 0 && data.birthdayYear <= 2100 &&
+             data.lastContactedEpochMs is int && data.lastContactedEpochMs >= 0 &&
+             data.nextReminderEpochMs is int && data.nextReminderEpochMs >= 0 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSyncedLog(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.contactId is string && data.contactId.size() >= 1 && data.contactId.size() <= 128 &&
+             data.contactName is string && data.contactName.size() >= 1 && data.contactName.size() <= 80 &&
+             data.timestampEpochMs is int && data.timestampEpochMs >= 0 &&
+             data.channel is string && data.channel.size() >= 1 && data.channel.size() <= 30 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000)) &&
+             data.followUpEpochMs is int && data.followUpEpochMs >= 0 &&
+             (!('followUpNote' in data) || (data.followUpNote is string && data.followUpNote.size() <= 500)) &&
+             data.followUpDone is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSyncedOccasion(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             (!('contactId' in data) || (data.contactId is string && data.contactId.size() <= 128)) &&
+             data.contactName is string && data.contactName.size() >= 1 && data.contactName.size() <= 80 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.occasionType is string && data.occasionType.size() >= 1 && data.occasionType.size() <= 40 &&
+             data.month is int && data.month >= 1 && data.month <= 12 &&
+             data.day is int && data.day >= 1 && data.day <= 31 &&
+             data.year is int && data.year >= 0 && data.year <= 2100 &&
+             data.advanceReminderDays is int && data.advanceReminderDays >= 0 && data.advanceReminderDays <= 30 &&
+             (!('notes' in data) || (data.notes is string && data.notes.size() <= 500)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSyncedAiItem(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.itemType is string && data.itemType.size() >= 1 && data.itemType.size() <= 40 &&
+             (!('contactId' in data) || (data.contactId is string && data.contactId.size() <= 128)) &&
+             (!('contactName' in data) || (data.contactName is string && data.contactName.size() <= 80)) &&
+             data.category is string && data.category.size() >= 1 && data.category.size() <= 60 &&
+             (!('tone' in data) || (data.tone is string && data.tone.size() <= 60)) &&
+             data.content is string && data.content.size() >= 1 && data.content.size() <= 2000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'preferredLanguage', 'defaultReminderTimeMinutes', 'themeMode', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'preferredLanguage', 'defaultReminderTimeMinutes', 'themeMode', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isValidId(userId) &&
+                       isOwner(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'preferredLanguage', 'defaultReminderTimeMinutes', 'themeMode', 'updatedAt']);
+
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /contacts/{contactId} {
+        allow get: if isValidId(userId) && isValidId(contactId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isValidId(userId) && isValidId(contactId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll([
+                           'userId', 'fullName', 'phoneNumber', 'relationshipCategory',
+                           'preferredChannel', 'preferredTimeMinutes', 'frequency', 'customIntervalDays',
+                           'preferredDaysOfWeek', 'favorite', 'notificationsEnabled',
+                           'callReminderEnabled', 'messageReminderEnabled', 'birthdayMonth',
+                           'birthdayDay', 'birthdayYear', 'lastContactedEpochMs', 'nextReminderEpochMs',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'fullName', 'phoneNumber', 'relationshipCategory',
+                           'location', 'preferredChannel', 'preferredTimeMinutes', 'frequency',
+                           'customIntervalDays', 'preferredDaysOfWeek', 'personalNotes',
+                           'preferredLanguage', 'favorite', 'notificationsEnabled',
+                           'callReminderEnabled', 'messageReminderEnabled', 'birthdayMonth',
+                           'birthdayDay', 'birthdayYear', 'lastContactedEpochMs', 'nextReminderEpochMs',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidSyncedContact(incoming(), userId);
+
+        allow update: if isValidId(userId) && isValidId(contactId) &&
+                         isOwner(userId) &&
+                         isValidSyncedContact(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'fullName', 'phoneNumber', 'relationshipCategory',
+                           'location', 'preferredChannel', 'preferredTimeMinutes', 'frequency',
+                           'customIntervalDays', 'preferredDaysOfWeek', 'personalNotes',
+                           'preferredLanguage', 'favorite', 'notificationsEnabled',
+                           'callReminderEnabled', 'messageReminderEnabled', 'birthdayMonth',
+                           'birthdayDay', 'birthdayYear', 'lastContactedEpochMs', 'nextReminderEpochMs',
+                           'updatedAt'
+                         ]);
+
+        allow delete: if isValidId(userId) && isValidId(contactId) && isOwner(userId);
+      }
+
+      match /logs/{logId} {
+        allow get: if isValidId(userId) && isValidId(logId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isValidId(userId) && isValidId(logId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll(['userId', 'contactId', 'contactName', 'timestampEpochMs', 'channel', 'followUpEpochMs', 'followUpDone', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'contactId', 'contactName', 'timestampEpochMs', 'channel', 'notes', 'followUpEpochMs', 'followUpNote', 'followUpDone', 'createdAt', 'updatedAt']) &&
+                         isValidSyncedLog(incoming(), userId);
+
+        allow update: if isValidId(userId) && isValidId(logId) &&
+                         isOwner(userId) &&
+                         isValidSyncedLog(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['contactName', 'timestampEpochMs', 'channel', 'notes', 'followUpEpochMs', 'followUpNote', 'followUpDone', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(logId) && isOwner(userId);
+      }
+
+      match /occasions/{occasionId} {
+        allow get: if isValidId(userId) && isValidId(occasionId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isValidId(userId) && isValidId(occasionId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll(['userId', 'contactName', 'title', 'occasionType', 'month', 'day', 'year', 'advanceReminderDays', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'contactId', 'contactName', 'title', 'occasionType', 'month', 'day', 'year', 'advanceReminderDays', 'notes', 'createdAt', 'updatedAt']) &&
+                         isValidSyncedOccasion(incoming(), userId);
+
+        allow update: if isValidId(userId) && isValidId(occasionId) &&
+                         isOwner(userId) &&
+                         isValidSyncedOccasion(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['contactId', 'contactName', 'title', 'occasionType', 'month', 'day', 'year', 'advanceReminderDays', 'notes', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(occasionId) && isOwner(userId);
+      }
+
+      match /saved_ai/{itemId} {
+        allow get: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+
+        allow create: if isValidId(userId) && isValidId(itemId) &&
+                         isOwner(userId) &&
+                         incoming().keys().hasAll(['userId', 'itemType', 'category', 'content', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'itemType', 'contactId', 'contactName', 'category', 'tone', 'content', 'createdAt', 'updatedAt']) &&
+                         isValidSyncedAiItem(incoming(), userId);
+
+        allow update: if isValidId(userId) && isValidId(itemId) &&
+                         isOwner(userId) &&
+                         isValidSyncedAiItem(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['contactId', 'contactName', 'category', 'tone', 'content', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(itemId) && isOwner(userId);
+      }
+    }
+  }
+}

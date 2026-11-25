@@ -1,0 +1,6 @@
+{
+  "name": "KINORA",
+  "description": "Stay Close. Never Lose Touch. Personal relationship and communication assistant with smart reminders, birthday tracking, and Gemini AI conversation coaching.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

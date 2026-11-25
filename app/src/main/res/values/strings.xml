@@ -1,0 +1,19 @@
+<resources>
+    <string name="app_name">KINORA</string>
+    <string name="app_tagline">Stay Close. Never Lose Touch.</string>
+    <!-- Official Google Mobile Ads Test Application ID for development -->
+    <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
+    <string name="notification_channel_reminders_name">Communication Reminders</string>
+    <string name="notification_channel_reminders_desc">Personalised reminders to call or message people who matter</string>
+    <string name="notification_channel_occasions_name">Birthdays &amp; Special Occasions</string>
+    <string name="notification_channel_occasions_desc">Advance reminders for birthdays, anniversaries, and family events</string>
+    <string name="notification_channel_challenge_name">Daily Connection Challenge</string>
+    <string name="notification_channel_challenge_desc">Daily encouragement to strengthen meaningful relationships</string>
+    <string name="nav_home">Home</string>
+    <string name="nav_people">My People</string>
+    <string name="nav_reminders">Reminders</string>
+    <string name="nav_ai">AI Assistant</string>
+    <string name="nav_profile">Profile</string>
+    <string name="onboarding_headline">Life gets busy. Don\'t let the people who matter become forgotten.</string>
+    <string name="onboarding_supporting">KINORA helps you remember, connect and strengthen your most important relationships, one conversation at a time.</string>
+</resources>
