@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.util.UUID
 
@@ -96,7 +97,10 @@ data class ContactEntity(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "communication_logs")
+@Entity(
+    tableName = "communication_logs",
+    indices = [Index(value = ["contactId"])]
+)
 data class CommunicationLogEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val contactId: String,
@@ -110,7 +114,10 @@ data class CommunicationLogEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "special_occasions")
+@Entity(
+    tableName = "special_occasions",
+    indices = [Index(value = ["contactId"])]
+)
 data class SpecialOccasionEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val contactId: String? = null,
@@ -125,7 +132,10 @@ data class SpecialOccasionEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "saved_ai_items")
+@Entity(
+    tableName = "saved_ai_items",
+    indices = [Index(value = ["contactId"])]
+)
 data class SavedAiItemEntity(
     @PrimaryKey val id: String = UUID.randomUUID().toString(),
     val itemType: String, // "CONVERSATION_IDEA" or "MESSAGE"

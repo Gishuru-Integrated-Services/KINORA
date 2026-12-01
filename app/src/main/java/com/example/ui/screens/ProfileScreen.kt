@@ -48,11 +48,14 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -60,6 +63,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -73,6 +77,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -85,15 +91,14 @@ import com.example.data.remote.authStateFlow
 import com.example.monetization.AdMobBannerCard
 import com.example.monetization.AdMobConfig
 import com.example.notifications.KinoraNotificationHelper
+import com.example.ui.components.KinoraAmbientBox
 import com.example.ui.components.KinoraAvatar
 import com.example.ui.components.KinoraStatPill
+import androidx.compose.foundation.clickable
+import com.example.ui.theme.KinoraAdaptiveTints
 import com.example.ui.theme.SoftAmber
-import com.example.ui.theme.SoftAmberTint
 import com.example.ui.theme.SoftGreen
-import com.example.ui.theme.SoftGreenTint
 import com.example.ui.theme.SoftLavender
-import com.example.ui.theme.SoftLavenderTint
-import com.example.ui.theme.SoftPeach
 import com.example.ui.theme.WarmCoral
 import com.example.utils.ContactActionsHelper
 import com.example.utils.DateFormatHelper
@@ -109,6 +114,7 @@ fun ProfileScreen(
     cloudSyncState: CloudSyncState,
     exportedJson: String?,
     cloudBackupRepository: CloudBackupRepository,
+    onBack: () -> Unit = {},
     onUpdateProfile: (name: String, language: String, defaultMinutes: Int, photoUri: String?) -> Unit,
     onUpdateNotifications: (enabled: Boolean, challengeEnabled: Boolean, birthdayAdvanceDays: Int) -> Unit,
     onUpdateTheme: (ThemeMode) -> Unit,
@@ -150,10 +156,11 @@ fun ProfileScreen(
     }
 
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var alsoDeleteCloudBackup by remember(currentUser) { mutableStateOf(currentUser != null) }
     var infoDialogTitle by remember { mutableStateOf<String?>(null) }
     var infoDialogBody by remember { mutableStateOf<String?>(null) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    KinoraAmbientBox(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -163,16 +170,85 @@ fun ProfileScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {
-                Column {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("profile_back_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Back",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
                     Text(
-                        text = "Profile & Insights",
-                        style = MaterialTheme.typography.headlineMedium
+                        text = "Profile & Settings",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onBackground
                     )
-                    Text(
-                        text = "Your relationship progress, preferences & optional cloud backup",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                }
+            }
+            item {
+                Surface(
+                    shape = RoundedCornerShape(26.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, WarmCoral.copy(alpha = 0.25f)),
+                    shadowElevation = 2.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(
+                                        KinoraAdaptiveTints.peachContainer(),
+                                        MaterialTheme.colorScheme.surface
+                                    )
+                                )
+                            )
+                            .padding(18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        KinoraAvatar(
+                            name = nameInput.ifBlank { "KINORA" },
+                            photoUri = photoUri,
+                            size = 64.dp
+                        )
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = nameInput.ifBlank { "Your KINORA Space" },
+                                style = MaterialTheme.typography.headlineSmall,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "Relationship insights, preferences & cloud backup",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            state.analytics?.let { a ->
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = KinoraAdaptiveTints.greenContainer()
+                                ) {
+                                    Text(
+                                        text = "${a.consistencyPercent}% on-schedule consistency",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = SoftGreen,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -182,7 +258,8 @@ fun ProfileScreen(
                     Card(
                         shape = RoundedCornerShape(24.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                     ) {
                         Column(modifier = Modifier.padding(18.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -190,7 +267,7 @@ fun ProfileScreen(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(SoftGreenTint),
+                                        .background(KinoraAdaptiveTints.greenContainer()),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(Icons.Rounded.BarChart, contentDescription = null, tint = SoftGreen, modifier = Modifier.size(18.dp))
@@ -214,21 +291,21 @@ fun ProfileScreen(
                                 KinoraStatPill(
                                     label = "People Saved",
                                     value = analytics.totalContacts.toString(),
-                                    containerColor = SoftPeach,
+                                    containerColor = KinoraAdaptiveTints.peachContainer(),
                                     accentColor = WarmCoral,
                                     modifier = Modifier.weight(1f)
                                 )
                                 KinoraStatPill(
                                     label = "Calls Logged",
                                     value = analytics.totalCallsRecorded.toString(),
-                                    containerColor = SoftGreenTint,
+                                    containerColor = KinoraAdaptiveTints.greenContainer(),
                                     accentColor = SoftGreen,
                                     modifier = Modifier.weight(1f)
                                 )
                                 KinoraStatPill(
                                     label = "Msgs Logged",
                                     value = analytics.totalMessagesRecorded.toString(),
-                                    containerColor = SoftLavenderTint,
+                                    containerColor = KinoraAdaptiveTints.lavenderContainer(),
                                     accentColor = SoftLavender,
                                     modifier = Modifier.weight(1f)
                                 )
@@ -256,7 +333,7 @@ fun ProfileScreen(
                                 KinoraStatPill(
                                     label = "Streak / Birthdays",
                                     value = "${analytics.currentChallengeStreak}d / ${analytics.upcomingBirthdaysCount}",
-                                    containerColor = SoftAmberTint,
+                                    containerColor = KinoraAdaptiveTints.amberContainer(),
                                     accentColor = SoftAmber,
                                     modifier = Modifier.weight(1.2f)
                                 )
@@ -287,7 +364,7 @@ fun ProfileScreen(
                                 modifier = Modifier
                                     .size(36.dp)
                                     .clip(CircleShape)
-                                    .background(SoftPeach),
+                                    .background(KinoraAdaptiveTints.peachContainer()),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = WarmCoral, modifier = Modifier.size(18.dp))
@@ -330,7 +407,7 @@ fun ProfileScreen(
                         } else {
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
-                                color = SoftGreenTint.copy(alpha = 0.7f)
+                                color = KinoraAdaptiveTints.greenContainer().copy(alpha = 0.8f)
                             ) {
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Text(
@@ -453,7 +530,7 @@ fun ProfileScreen(
 
                         OutlinedTextField(
                             value = nameInput,
-                            onValueChange = { nameInput = it },
+                            onValueChange = { if (it.length <= 80) nameInput = it },
                             label = { Text("Display name") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -461,7 +538,7 @@ fun ProfileScreen(
                         )
                         OutlinedTextField(
                             value = languageInput,
-                            onValueChange = { languageInput = it },
+                            onValueChange = { if (it.length <= 40) languageInput = it },
                             label = { Text("Preferred language for AI suggestions") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
@@ -606,7 +683,7 @@ fun ProfileScreen(
                                     onClick = { onUpdateTheme(mode) },
                                     label = { Text(mode.label) },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = SoftPeach,
+                                        selectedContainerColor = KinoraAdaptiveTints.peachContainer(),
                                         selectedLabelColor = WarmCoral
                                     )
                                 )
@@ -671,10 +748,13 @@ fun ProfileScreen(
                             Text("Monetisation & AdMob Status", style = MaterialTheme.typography.titleMedium)
                         }
                         Text(
-                            text = if (AdMobConfig.isTestMode) {
-                                "Google Mobile Ads SDK is running with Official Google Test Ad Unit IDs. Replace Test IDs in AdMobConfig before Google Play release."
-                            } else {
-                                "Google AdMob helps keep KINORA free. Ad-free Premium subscriptions are planned for a future release."
+                            text = when {
+                                AdMobConfig.hasCustomKeysConfigured && com.example.BuildConfig.DEBUG ->
+                                    "Google AdMob is integrated with your configured App ID and Ad Unit IDs from Secrets (Banner, Interstitial, and Rewarded). Debug builds route through Google's emulator test-device safe mode."
+                                AdMobConfig.hasCustomKeysConfigured ->
+                                    "Google AdMob is active with your configured App ID and Ad Unit IDs, helping keep KINORA free. Ad-free Premium subscriptions are planned for a future release."
+                                else ->
+                                    "Google Mobile Ads SDK is running with Official Google Test IDs. Add ADMOB_APP_ID, ADMOB_BANNER_UNIT_ID, ADMOB_INTERSTITIAL_UNIT_ID, and ADMOB_REWARDED_UNIT_ID in AI Studio Secrets to switch to your own ad units."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -762,6 +842,14 @@ fun ProfileScreen(
             title = { Text("Exported KINORA Data (JSON)") },
             text = {
                 Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    if (exportedJson.length > 2500) {
+                        Text(
+                            text = "Showing preview (first 2,500 characters). Copy or Share for the complete export.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
                     Text(
                         text = exportedJson.take(2500),
                         style = MaterialTheme.typography.bodySmall
@@ -807,19 +895,34 @@ fun ProfileScreen(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("Delete all KINORA data?") },
             text = {
-                Text(
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "This will permanently erase all locally saved contacts, logs, occasions, and preferences from this device."
+                    )
                     if (currentUser != null) {
-                        "This will permanently erase all saved contacts, logs, occasions, and optionally your cloud backup."
-                    } else {
-                        "This will permanently erase all locally saved contacts, logs, occasions, and preferences."
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { alsoDeleteCloudBackup = !alsoDeleteCloudBackup }
+                        ) {
+                            Checkbox(
+                                checked = alsoDeleteCloudBackup,
+                                onCheckedChange = { alsoDeleteCloudBackup = it }
+                            )
+                            Text(
+                                text = "Also delete my Google Cloud Backup",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
-                )
+                }
             },
             confirmButton = {
                 Button(
                     onClick = {
                         showDeleteConfirm = false
-                        onDeleteAllData(currentUser != null)
+                        onDeleteAllData(currentUser != null && alsoDeleteCloudBackup)
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) { Text("Delete Everything") }

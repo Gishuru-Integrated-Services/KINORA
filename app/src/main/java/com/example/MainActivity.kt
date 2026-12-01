@@ -31,6 +31,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.room.withTransaction
 import com.example.data.local.CommChannel
 import com.example.data.local.ContactEntity
 import com.example.data.local.DefaultRelationshipCategories
@@ -85,7 +86,8 @@ class MainActivity : ComponentActivity() {
             occasionDao = database.specialOccasionDao(),
             savedAiDao = database.savedAiDao(),
             customCategoryDao = database.customCategoryDao(),
-            dailyChallengeDao = database.dailyChallengeDao()
+            dailyChallengeDao = database.dailyChallengeDao(),
+            runInTransaction = { block -> database.withTransaction { block() } }
         )
         val preferencesRepository = UserPreferencesRepository(appContext)
         val aiService = KinoraAiService()
@@ -193,6 +195,15 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    val openProfile: () -> Unit = {
+                        AdMobManager.showInterstitialIfEligible(this@MainActivity)
+                        navController.navigate(KinoraTab.PROFILE.route) {
+                            popUpTo(KinoraTab.HOME.route) { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
+
                     val showBottomBar = currentRoute != null && !currentRoute.startsWith("kinora_contact/")
                     val allCategories = remember(dashboardState.customCategories) {
                         DefaultRelationshipCategories.builtIn + dashboardState.customCategories.map { it.name }
@@ -216,6 +227,10 @@ class MainActivity : ComponentActivity() {
                                             launchSingleTop = true
                                             restoreState = true
                                         }
+                                    },
+                                    onAddClick = {
+                                        editingContact = null
+                                        showAddEditContact = true
                                     }
                                 )
                             }
@@ -259,6 +274,14 @@ class MainActivity : ComponentActivity() {
                                                 restoreState = true
                                             }
                                         },
+                                        onOpenOccasions = {
+                                            navController.navigate(KinoraTab.REMINDERS.route) {
+                                                popUpTo(KinoraTab.HOME.route) { saveState = true }
+                                                launchSingleTop = true
+                                                restoreState = true
+                                            }
+                                        },
+                                        onOpenProfile = openProfile,
                                         onOpenContact = { id ->
                                             navController.navigate("kinora_contact/$id")
                                         },
@@ -290,6 +313,7 @@ class MainActivity : ComponentActivity() {
                                             showAddEditContact = true
                                         },
                                         onImportContacts = viewModel::importPhoneContacts,
+                                        onOpenProfile = openProfile,
                                         onOpenContact = { id ->
                                             navController.navigate("kinora_contact/$id")
                                         },
@@ -315,12 +339,17 @@ class MainActivity : ComponentActivity() {
                                         onCall = initiateCall,
                                         onMessage = initiateMessage,
                                         onAddOccasion = { showAddOccasion = true },
+                                        onAddContact = {
+                                            editingContact = null
+                                            showAddEditContact = true
+                                        },
                                         onDeleteOccasion = viewModel::deleteOccasion,
                                         onWriteOccasionWish = { occasion ->
                                             val linked = dashboardState.contacts.firstOrNull { it.id == occasion.contactId }
                                             val category = if (occasion.occasionType == "BIRTHDAY") "Birthday wishes" else "Special occasion"
                                             openAiAssistant(1, linked, category, "Occasion: ${occasion.title}")
                                         },
+                                        onOpenProfile = openProfile,
                                         onOpenContact = { id ->
                                             navController.navigate("kinora_contact/$id")
                                         }
@@ -337,6 +366,7 @@ class MainActivity : ComponentActivity() {
                                         preselectedCategory = aiPreselectedCategory,
                                         preselectedExtraNote = aiPreselectedNote,
                                         navigationNonce = aiNavNonce,
+                                        onOpenProfile = openProfile,
                                         onGenerateIdeas = viewModel::generateConversationStarters,
                                         onGenerateMessage = viewModel::generateMessage,
                                         onUpdateMessageText = viewModel::updateGeneratedMessageText,
@@ -357,6 +387,7 @@ class MainActivity : ComponentActivity() {
                                         cloudSyncState = cloudSyncState,
                                         exportedJson = exportedJson,
                                         cloudBackupRepository = cloudBackupRepository,
+                                        onBack = { navController.popBackStack() },
                                         onUpdateProfile = viewModel::updateProfile,
                                         onUpdateNotifications = viewModel::updateNotificationSettings,
                                         onUpdateTheme = viewModel::updateThemeMode,

@@ -24,12 +24,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Cake
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.MailOutline
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Refresh
@@ -50,27 +52,33 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.local.ContactEntity
 import com.example.data.local.SpecialOccasionEntity
+import com.example.monetization.AdMobBannerCard
 import com.example.ui.components.ContactActionCard
-import com.example.ui.components.KinoraAvatar
+import com.example.ui.components.KinoraAmbientBox
 import com.example.ui.components.KinoraEmptyCard
-import com.example.ui.components.KinoraStatPill
+import com.example.ui.components.KinoraProfileActions
+import com.example.ui.theme.FrauncesFontFamily
+import com.example.ui.theme.KinoraAdaptiveTints
 import com.example.ui.theme.SoftAmber
-import com.example.ui.theme.SoftAmberTint
+import com.example.ui.theme.SoftApricot
 import com.example.ui.theme.SoftGreen
-import com.example.ui.theme.SoftGreenTint
 import com.example.ui.theme.SoftLavender
-import com.example.ui.theme.SoftLavenderTint
-import com.example.ui.theme.SoftPeach
 import com.example.ui.theme.SoftRose
-import com.example.ui.theme.SoftRoseTint
 import com.example.ui.theme.WarmCoral
 import com.example.utils.DateFormatHelper
 import com.example.viewmodel.AiTextState
@@ -85,6 +93,8 @@ fun HomeScreen(
     onCallSomeone: () -> Unit,
     onGenerateMessage: (ContactEntity?) -> Unit,
     onViewReminders: () -> Unit,
+    onOpenOccasions: () -> Unit,
+    onOpenProfile: () -> Unit,
     onOpenContact: (String) -> Unit,
     onCallContact: (ContactEntity) -> Unit,
     onMessageContact: (ContactEntity) -> Unit,
@@ -94,196 +104,290 @@ fun HomeScreen(
     onWriteOccasionWish: (SpecialOccasionEntity) -> Unit
 ) {
     val greeting = DateFormatHelper.greetingForCurrentHour()
-    val namePart = state.preferences.userName.takeIf { it.isNotBlank() }?.let { ", $it" } ?: ""
+    val displayName = state.preferences.userName.takeIf { it.isNotBlank() } ?: "Friend"
     val peopleToConnect = if (state.goals.dueContacts.isNotEmpty()) {
         state.goals.dueContacts
     } else {
         state.contacts.take(5)
     }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    KinoraAmbientBox(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 600.dp)
                 .align(Alignment.TopCenter),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // 1. Editorial Welcome Header
+            // 1. Editorial Brand Bar ("kinora.") + Top-right Avatar & Bell with coral dot
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "kinora.",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = WarmCoral,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = "$greeting$namePart!",
-                            style = MaterialTheme.typography.displaySmall,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "${DateFormatHelper.formatFullDate()} • Small check-ins keep big bonds alive.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    Surface(
-                        shape = CircleShape,
-                        color = MaterialTheme.colorScheme.surface,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .clickable(onClick = onViewReminders)
-                            .testTag("home_bell_button")
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(modifier = Modifier.padding(10.dp)) {
-                            Icon(
-                                imageVector = Icons.Rounded.NotificationsActive,
-                                contentDescription = "View Reminders",
-                                tint = WarmCoral,
-                                modifier = Modifier.size(22.dp)
+                        Text(
+                            text = buildAnnotatedString {
+                                withStyle(
+                                    SpanStyle(
+                                        fontFamily = FrauncesFontFamily,
+                                        fontWeight = FontWeight.Medium,
+                                        fontSize = 27.sp,
+                                        color = MaterialTheme.colorScheme.onBackground
+                                    )
+                                ) {
+                                    append("kinora")
+                                }
+                                withStyle(
+                                    SpanStyle(
+                                        fontFamily = FrauncesFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 29.sp,
+                                        color = WarmCoral
+                                    )
+                                ) {
+                                    append(".")
+                                }
+                            },
+                            modifier = Modifier.testTag("home_brand_wordmark")
+                        )
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            KinoraProfileActions(
+                                userName = state.preferences.userName,
+                                userPhotoUri = state.preferences.userPhotoUri,
+                                onOpenProfile = onOpenProfile,
+                                showSettingsIcon = false
                             )
+                            Box {
+                                Surface(
+                                    onClick = onViewReminders,
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                                    shadowElevation = 3.dp,
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .testTag("home_bell_button")
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Notifications,
+                                            contentDescription = "View Reminders",
+                                            tint = MaterialTheme.colorScheme.onSurface,
+                                            modifier = Modifier.size(21.dp)
+                                        )
+                                    }
+                                }
+                                if (state.goals.dueContacts.isNotEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 6.dp, end = 6.dp)
+                                            .size(9.dp)
+                                            .clip(CircleShape)
+                                            .background(WarmCoral)
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-            }
 
-            // 2. Today's Connection Goals
-            item {
-                Column {
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Two-line Editorial Fraunces Greeting
                     Text(
-                        text = "Today's Connection Goals",
-                        style = MaterialTheme.typography.titleMedium
+                        text = "$greeting,\n$displayName",
+                        style = MaterialTheme.typography.displaySmall.copy(
+                            fontFamily = FrauncesFontFamily,
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 34.sp,
+                            lineHeight = 40.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onBackground
                     )
-                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        KinoraStatPill(
-                            label = "People to call",
-                            value = state.goals.callsDueToday.toString(),
-                            containerColor = SoftPeach,
-                            accentColor = WarmCoral,
-                            modifier = Modifier.weight(1f)
+                        Text(
+                            text = "Here's what's happening today.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        KinoraStatPill(
-                            label = "Messages due",
-                            value = state.goals.messagesDueToday.toString(),
-                            containerColor = SoftGreenTint,
-                            accentColor = SoftGreen,
-                            modifier = Modifier.weight(1f)
-                        )
-                        KinoraStatPill(
-                            label = "Birthdays soon",
-                            value = state.goals.birthdaysTodayOrSoon.toString(),
-                            containerColor = SoftLavenderTint,
-                            accentColor = SoftLavender,
-                            modifier = Modifier.weight(1f)
+                        Icon(
+                            imageVector = Icons.Rounded.Favorite,
+                            contentDescription = null,
+                            tint = WarmCoral.copy(alpha = 0.8f),
+                            modifier = Modifier.size(14.dp)
                         )
                     }
                 }
             }
 
-            // 3. Quick Actions 2x2 Pastel Grid (Grace-inspired layout)
+            // 2. Signature 2-Column Pastel Bento Grid (inspired by Screenshot 3)
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        HomeQuickActionTile(
-                            title = "Add a Contact",
-                            subtitle = "Save someone who matters",
-                            icon = Icons.Rounded.PersonAdd,
-                            iconBg = SoftRoseTint,
-                            iconTint = SoftRose,
-                            onClick = onAddContact,
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("quick_add_contact")
-                        )
-                        HomeQuickActionTile(
-                            title = "Call Someone",
-                            subtitle = "Reach out with voice",
+                        PastelFeatureTile(
+                            title = "Reach out",
+                            subtitle = if (state.goals.callsDueToday + state.goals.messagesDueToday > 0) {
+                                "${state.goals.callsDueToday} calls & ${state.goals.messagesDueToday} msgs due"
+                            } else {
+                                "Stay close to your circle"
+                            },
                             icon = Icons.Rounded.Call,
-                            iconBg = SoftAmberTint,
-                            iconTint = SoftAmber,
+                            cardContainerColor = KinoraAdaptiveTints.roseContainer(),
+                            badgeColor = SoftRose,
                             onClick = onCallSomeone,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("quick_call_someone")
                         )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        HomeQuickActionTile(
-                            title = "Generate Message",
-                            subtitle = "Craft warm words with AI",
-                            icon = Icons.Rounded.EditNote,
-                            iconBg = SoftPeach,
-                            iconTint = WarmCoral,
-                            onClick = { onGenerateMessage(peopleToConnect.firstOrNull()) },
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("quick_generate_message")
-                        )
-                        HomeQuickActionTile(
-                            title = "View Reminders",
-                            subtitle = "Stay on top of check-ins",
+                        PastelFeatureTile(
+                            title = "Reminders",
+                            subtitle = if (state.goals.dueContacts.isNotEmpty()) {
+                                "${state.goals.dueContacts.size} due to stay on top of"
+                            } else {
+                                "Stay on top of what matters"
+                            },
                             icon = Icons.Rounded.NotificationsActive,
-                            iconBg = SoftGreenTint,
-                            iconTint = SoftGreen,
+                            cardContainerColor = KinoraAdaptiveTints.apricotContainer(),
+                            badgeColor = SoftApricot,
                             onClick = onViewReminders,
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("quick_view_reminders")
                         )
                     }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        PastelFeatureTile(
+                            title = "Craft\nmessage",
+                            subtitle = "Send warm words with Gemini",
+                            icon = Icons.Rounded.MailOutline,
+                            cardContainerColor = KinoraAdaptiveTints.peachContainer(),
+                            badgeColor = WarmCoral,
+                            onClick = { onGenerateMessage(peopleToConnect.firstOrNull()) },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_generate_message")
+                        )
+                        PastelFeatureTile(
+                            title = "Daily spark",
+                            subtitle = "Refresh today's gentle recap",
+                            icon = Icons.Rounded.AutoAwesome,
+                            cardContainerColor = KinoraAdaptiveTints.lavenderContainer(),
+                            badgeColor = SoftLavender,
+                            onClick = onRefreshDailySuggestion,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_daily_spark")
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        PastelFeatureTile(
+                            title = "Occasions",
+                            subtitle = if (state.goals.birthdaysTodayOrSoon > 0) {
+                                "${state.goals.birthdaysTodayOrSoon} celebrations coming soon"
+                            } else {
+                                "Track birthdays & milestones"
+                            },
+                            icon = Icons.Rounded.Cake,
+                            cardContainerColor = KinoraAdaptiveTints.greenContainer(),
+                            badgeColor = SoftGreen,
+                            onClick = onOpenOccasions,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_occasions")
+                        )
+                        PastelFeatureTile(
+                            title = "Add person",
+                            subtitle = "Save someone who matters",
+                            icon = Icons.Rounded.PersonAdd,
+                            cardContainerColor = KinoraAdaptiveTints.amberContainer(),
+                            badgeColor = SoftAmber,
+                            onClick = onAddContact,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("quick_add_contact")
+                        )
+                    }
                 }
             }
 
-            // 4. Smart Daily Suggestion (Gemini AI)
+            // 3. Smart Daily Suggestion (Gemini AI Spotlight)
             item {
-                Card(
+                val sparkBg = KinoraAdaptiveTints.peachContainer()
+                val sparkSurface = MaterialTheme.colorScheme.surface
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(22.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
-                    ),
-                    border = BorderStroke(1.dp, WarmCoral.copy(alpha = 0.25f))
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, WarmCoral.copy(alpha = 0.25f)),
+                    shadowElevation = 2.dp,
+                    color = Color.Transparent
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(sparkBg, sparkSurface)
+                                )
+                            )
+                            .drawBehind {
+                                drawCircle(
+                                    color = WarmCoral.copy(alpha = 0.08f),
+                                    radius = size.width * 0.35f,
+                                    center = Offset(size.width * 0.92f, size.height * 0.15f)
+                                )
+                            }
+                            .padding(18.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
-                                    contentDescription = "Gemini AI suggestion",
-                                    tint = WarmCoral,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Smart Daily Suggestion",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = WarmCoral
-                                )
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = WarmCoral.copy(alpha = 0.14f)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = "Gemini AI suggestion",
+                                        tint = WarmCoral,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Smart Daily Suggestion",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = WarmCoral,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                             IconButton(
                                 onClick = onRefreshDailySuggestion,
@@ -295,10 +399,11 @@ fun HomeScreen(
                                     imageVector = Icons.Rounded.Refresh,
                                     contentDescription = "Refresh suggestion",
                                     tint = WarmCoral,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                         }
+                        Spacer(modifier = Modifier.height(8.dp))
                         when (dailySuggestionState) {
                             AiTextState.Idle, AiTextState.Loading -> {
                                 Row(
@@ -321,7 +426,8 @@ fun HomeScreen(
                             is AiTextState.Success -> {
                                 Text(
                                     text = dailySuggestionState.text,
-                                    style = MaterialTheme.typography.bodyMedium
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                             }
 
@@ -346,12 +452,12 @@ fun HomeScreen(
                 }
             }
 
-            // 5. Today's Connection Challenge
+            // 4. Today's Connection Challenge
             state.dailyChallenge?.let { challenge ->
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(22.dp),
+                        shape = RoundedCornerShape(24.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                     ) {
@@ -376,7 +482,7 @@ fun HomeScreen(
                                 }
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = SoftAmberTint
+                                    color = KinoraAdaptiveTints.amberContainer()
                                 ) {
                                     Row(
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
@@ -392,7 +498,8 @@ fun HomeScreen(
                                         Text(
                                             text = "${state.challengeStreak}d streak",
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = SoftAmber
+                                            color = SoftAmber,
+                                            fontWeight = FontWeight.SemiBold
                                         )
                                     }
                                 }
@@ -411,8 +518,8 @@ fun HomeScreen(
                             Spacer(modifier = Modifier.height(12.dp))
                             if (challenge.isCompleted) {
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = SoftGreenTint
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = KinoraAdaptiveTints.greenContainer()
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -442,7 +549,7 @@ fun HomeScreen(
                                         .fillMaxWidth()
                                         .heightIn(min = 48.dp)
                                         .testTag("complete_challenge_button"),
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(16.dp),
                                     colors = ButtonDefaults.buttonColors(containerColor = SoftGreen)
                                 ) {
                                     Text("Mark Challenge Completed", color = Color.White)
@@ -453,7 +560,7 @@ fun HomeScreen(
                 }
             }
 
-            // 6. Upcoming Occasions Strip
+            // 5. Upcoming Occasions Strip
             if (state.goals.upcomingOccasions.isNotEmpty()) {
                 item {
                     Column {
@@ -472,9 +579,10 @@ fun HomeScreen(
                         ) {
                             items(state.goals.upcomingOccasions.take(8), key = { it.first.id }) { (occ, days) ->
                                 Surface(
-                                    shape = RoundedCornerShape(18.dp),
-                                    color = SoftLavenderTint,
-                                    modifier = Modifier.width(210.dp)
+                                    shape = RoundedCornerShape(22.dp),
+                                    color = KinoraAdaptiveTints.lavenderContainer(),
+                                    border = BorderStroke(1.dp, SoftLavender.copy(alpha = 0.22f)),
+                                    modifier = Modifier.width(214.dp)
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -523,7 +631,7 @@ fun HomeScreen(
                 }
             }
 
-            // 7. People to Connect With
+            // 6. People to Connect With
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -567,69 +675,100 @@ fun HomeScreen(
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(16.dp)) }
+            item {
+                Spacer(modifier = Modifier.height(6.dp))
+                AdMobBannerCard()
+                Spacer(modifier = Modifier.height(10.dp))
+            }
         }
     }
 }
 
 @Composable
-private fun HomeQuickActionTile(
+private fun PastelFeatureTile(
     title: String,
     subtitle: String,
     icon: ImageVector,
-    iconBg: Color,
-    iconTint: Color,
+    cardContainerColor: Color,
+    badgeColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier
-            .heightIn(min = 104.dp)
+            .heightIn(min = 152.dp)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        shape = RoundedCornerShape(24.dp),
+        color = cardContainerColor,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.65f)),
+        shadowElevation = 1.dp
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
-                    .background(iconBg),
+                    .background(badgeColor.copy(alpha = 0.88f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(20.dp))
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(21.dp)
+                )
             }
-            Spacer(modifier = Modifier.height(10.dp))
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontFamily = FrauncesFontFamily,
+                    fontWeight = FontWeight.Medium,
+                    fontSize = 18.sp,
+                    lineHeight = 22.sp
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Bottom
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp)
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(modifier = Modifier.width(6.dp))
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline),
+                    shadowElevation = 1.dp,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
             }
         }
     }

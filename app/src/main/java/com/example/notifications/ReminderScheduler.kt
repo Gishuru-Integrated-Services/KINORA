@@ -33,7 +33,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
-import kotlin.math.abs
 
 object KinoraNotificationHelper {
     const val CHANNEL_REMINDERS = "kinora_reminders"
@@ -43,6 +42,9 @@ object KinoraNotificationHelper {
     private const val PREFS_DEDUP = "kinora_notification_dedup"
     private const val PERIODIC_WORK_NAME = "kinora_daily_reminder_check"
     private const val TAG = "KinoraNotifications"
+
+    private fun stableId(namespace: String, rawId: String): Int =
+        ("$namespace:$rawId".hashCode() and 0x7FFFFFFF)
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -87,7 +89,7 @@ object KinoraNotificationHelper {
 
     fun scheduleContactAlarm(context: Context, contact: ContactEntity) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val requestCode = abs(contact.id.hashCode())
+        val requestCode = stableId("alarm", contact.id)
         val intent = Intent(context, KinoraReminderReceiver::class.java).apply {
             action = KinoraReminderReceiver.ACTION_CONTACT_REMINDER
             putExtra(KinoraReminderReceiver.EXTRA_CONTACT_ID, contact.id)
@@ -114,7 +116,7 @@ object KinoraNotificationHelper {
 
     fun cancelContactAlarm(context: Context, contactId: String) {
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
-        val requestCode = abs(contactId.hashCode())
+        val requestCode = stableId("alarm", contactId)
         val intent = Intent(context, KinoraReminderReceiver::class.java).apply {
             action = KinoraReminderReceiver.ACTION_CONTACT_REMINDER
             putExtra(KinoraReminderReceiver.EXTRA_CONTACT_ID, contactId)
@@ -122,6 +124,10 @@ object KinoraNotificationHelper {
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         val pendingIntent = PendingIntent.getBroadcast(context, requestCode, intent, flags)
         alarmManager.cancel(pendingIntent)
+    }
+
+    fun cancelAllContactAlarms(context: Context, contactIds: List<String>) {
+        contactIds.forEach { cancelContactAlarm(context, it) }
     }
 
     fun schedulePeriodicReminderWork(context: Context) {
@@ -151,18 +157,19 @@ object KinoraNotificationHelper {
             "Say hello to $firstName today. A thoughtful message goes a long way."
         }
 
+        val notificationId = stableId("contact_notif", contact.id)
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
-            abs(contact.id.hashCode()),
+            notificationId,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_REMINDERS)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_kinora)
             .setContentTitle("Time to connect with ${contact.fullName}")
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -171,8 +178,17 @@ object KinoraNotificationHelper {
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .build()
 
-        NotificationManagerCompat.from(context).notify(abs(contact.id.hashCode()), notification)
-        markSent(context, dedupKey)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
+            markSent(context, dedupKey)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Notification permission rejected at runtime", e)
+        }
     }
 
     fun postOccasionNotificationIfAllowed(
@@ -193,18 +209,19 @@ object KinoraNotificationHelper {
         }
         val body = "${occasion.title} is $whenLabel. Prepare a thoughtful message with KINORA."
 
+        val notificationId = stableId("occasion_notif", occasion.id)
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
-            abs(occasion.id.hashCode()),
+            notificationId,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_OCCASIONS)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_kinora)
             .setContentTitle("Special Occasion: ${occasion.contactName}")
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
@@ -213,8 +230,17 @@ object KinoraNotificationHelper {
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
 
-        NotificationManagerCompat.from(context).notify(abs(occasion.id.hashCode()), notification)
-        markSent(context, dedupKey)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        try {
+            NotificationManagerCompat.from(context).notify(notificationId, notification)
+            markSent(context, dedupKey)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Notification permission rejected at runtime", e)
+        }
     }
 
     fun postDailyChallengeNotificationIfAllowed(context: Context) {
@@ -235,7 +261,7 @@ object KinoraNotificationHelper {
         )
 
         val notification = NotificationCompat.Builder(context, CHANNEL_CHALLENGE)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setSmallIcon(R.drawable.ic_stat_kinora)
             .setContentTitle("Your daily connection challenge is waiting")
             .setContentText("Take a warm moment today to strengthen a relationship that matters.")
             .setAutoCancel(true)
@@ -243,8 +269,17 @@ object KinoraNotificationHelper {
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
 
-        NotificationManagerCompat.from(context).notify(9001, notification)
-        markSent(context, dedupKey)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        try {
+            NotificationManagerCompat.from(context).notify(9001, notification)
+            markSent(context, dedupKey)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Notification permission rejected at runtime", e)
+        }
     }
 
     private fun wasAlreadySent(context: Context, key: String): Boolean {
@@ -254,7 +289,14 @@ object KinoraNotificationHelper {
 
     private fun markSent(context: Context, key: String) {
         val prefs = context.getSharedPreferences(PREFS_DEDUP, Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(key, true).apply()
+        val editor = prefs.edit()
+        if (prefs.all.size > 150) {
+            val todaySuffix = "_${KinoraRepository.todayDateKey()}"
+            prefs.all.keys
+                .filter { !it.endsWith(todaySuffix) }
+                .forEach { editor.remove(it) }
+        }
+        editor.putBoolean(key, true).apply()
     }
 }
 
@@ -288,10 +330,13 @@ class KinoraBootReceiver : BroadcastReceiver() {
         val pendingResult = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val db = KinoraDatabase.getInstance(context)
-                val contacts = db.contactDao().getAllContactsSnapshot()
-                contacts.forEach { contact ->
-                    KinoraNotificationHelper.scheduleContactAlarm(context, contact)
+                val prefs = UserPreferencesRepository(context).preferencesFlow.first()
+                if (prefs.notificationsEnabled) {
+                    val db = KinoraDatabase.getInstance(context)
+                    val contacts = db.contactDao().getAllContactsSnapshot()
+                    contacts.forEach { contact ->
+                        KinoraNotificationHelper.scheduleContactAlarm(context, contact)
+                    }
                 }
                 KinoraNotificationHelper.schedulePeriodicReminderWork(context)
             } finally {

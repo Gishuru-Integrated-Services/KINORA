@@ -88,6 +88,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -98,6 +99,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.material.icons.outlined.Settings
 import coil.compose.AsyncImage
 import com.example.data.local.CommChannel
 import com.example.data.local.ContactEntity
@@ -105,12 +107,16 @@ import com.example.data.local.DefaultRelationshipCategories
 import com.example.data.local.OccasionType
 import com.example.data.local.ReminderFrequency
 import com.example.data.local.SpecialOccasionEntity
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import com.example.data.repository.KinoraRepository
+import com.example.ui.theme.KinoraAdaptiveTints
 import com.example.ui.theme.SoftAmber
-import com.example.ui.theme.SoftAmberTint
 import com.example.ui.theme.SoftGreen
-import com.example.ui.theme.SoftGreenTint
-import com.example.ui.theme.SoftPeach
+import com.example.ui.theme.SoftLavender
 import com.example.ui.theme.WarmCoral
+import com.example.ui.theme.WarmCoralDark
 import com.example.utils.ContactActionsHelper
 import com.example.utils.DateFormatHelper
 import com.example.viewmodel.SmartFollowUpState
@@ -122,93 +128,232 @@ enum class KinoraTab(
     val unselectedIcon: ImageVector
 ) {
     HOME("kinora_home", "Home", Icons.Rounded.Home, Icons.Outlined.Home),
-    PEOPLE("kinora_people", "My People", Icons.Rounded.People, Icons.Outlined.People),
+    PEOPLE("kinora_people", "People", Icons.Rounded.People, Icons.Outlined.People),
     REMINDERS("kinora_reminders", "Reminders", Icons.Rounded.Notifications, Icons.Outlined.Notifications),
     AI("kinora_ai", "AI", Icons.Rounded.AutoAwesome, Icons.Outlined.AutoAwesome),
     PROFILE("kinora_profile", "Profile", Icons.Rounded.Person, Icons.Outlined.Person)
 }
 
 @Composable
+fun KinoraAmbientBox(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val primaryGlow = MaterialTheme.colorScheme.primary.copy(alpha = 0.09f)
+    val peachGlow = KinoraAdaptiveTints.peachContainer().copy(alpha = 0.45f)
+    Box(
+        modifier = modifier
+            .background(MaterialTheme.colorScheme.background)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(peachGlow, Color.Transparent),
+                        center = Offset(size.width * 0.50f, size.height * 0.04f),
+                        radius = size.width * 0.92f
+                    ),
+                    radius = size.width * 0.92f,
+                    center = Offset(size.width * 0.50f, size.height * 0.04f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(primaryGlow, Color.Transparent),
+                        center = Offset(size.width * 0.90f, size.height * 0.14f),
+                        radius = size.width * 0.68f
+                    ),
+                    radius = size.width * 0.68f,
+                    center = Offset(size.width * 0.90f, size.height * 0.14f)
+                )
+            },
+        content = content
+    )
+}
+
+@Composable
 fun KinoraBottomNavBar(
     currentRoute: String?,
     dueCount: Int,
-    onSelectTab: (KinoraTab) -> Unit
+    onSelectTab: (KinoraTab) -> Unit,
+    onAddClick: () -> Unit
 ) {
+    val leftTabs = listOf(KinoraTab.HOME, KinoraTab.PEOPLE)
+    val rightTabs = listOf(KinoraTab.REMINDERS, KinoraTab.AI)
+
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 3.dp,
-        shadowElevation = 10.dp,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        tonalElevation = 4.dp,
+        shadowElevation = 14.dp,
+        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.85f)),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            KinoraTab.entries.forEach { tab ->
-                val selected = currentRoute?.startsWith(tab.route) == true
-                val scale by animateFloatAsState(
-                    targetValue = if (selected) 1.06f else 1f,
-                    animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                    label = "tabScale"
+            leftTabs.forEach { tab ->
+                KinoraNavTabItem(
+                    tab = tab,
+                    selected = currentRoute?.startsWith(tab.route) == true,
+                    showBadge = false,
+                    onClick = { onSelectTab(tab) },
+                    modifier = Modifier.weight(1f)
                 )
-                val pillColor by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-                    label = "tabPillColor"
-                )
-                val contentColor by animateColorAsState(
-                    targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    label = "tabContentColor"
-                )
+            }
 
-                Column(
+            // Central circular Coral '+' button matching reference mockups
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 6.dp)
+                    .minimumInteractiveComponentSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    onClick = onAddClick,
+                    shape = CircleShape,
+                    color = WarmCoral,
+                    shadowElevation = 6.dp,
                     modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .clip(RoundedCornerShape(16.dp))
-                        .clickable { onSelectTab(tab) }
-                        .testTag("nav_tab_${tab.name.lowercase()}")
-                        .padding(vertical = 4.dp)
-                        .scale(scale),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .size(52.dp)
+                        .testTag("nav_center_add_button")
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(pillColor)
-                            .padding(horizontal = 12.dp, vertical = 5.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
+                    Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                            contentDescription = tab.label,
-                            tint = contentColor,
-                            modifier = Modifier.size(22.dp)
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Add new contact",
+                            tint = Color.White,
+                            modifier = Modifier.size(26.dp)
                         )
-                        if (tab == KinoraTab.REMINDERS && dueCount > 0) {
-                            Box(
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(8.dp)
-                                    .clip(CircleShape)
-                                    .background(WarmCoral)
-                            )
-                        }
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = tab.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        color = contentColor,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
+            }
+
+            rightTabs.forEach { tab ->
+                KinoraNavTabItem(
+                    tab = tab,
+                    selected = currentRoute?.startsWith(tab.route) == true,
+                    showBadge = tab == KinoraTab.REMINDERS && dueCount > 0,
+                    onClick = { onSelectTab(tab) },
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun KinoraNavTabItem(
+    tab: KinoraTab,
+    selected: Boolean,
+    showBadge: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.05f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+        label = "tabScale"
+    )
+    val pillColor by animateColorAsState(
+        targetValue = if (selected) KinoraAdaptiveTints.peachContainer() else Color.Transparent,
+        label = "tabPillColor"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) WarmCoral else MaterialTheme.colorScheme.onSurfaceVariant,
+        label = "tabContentColor"
+    )
+
+    Column(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+            .testTag("nav_tab_${tab.name.lowercase()}")
+            .padding(vertical = 3.dp)
+            .scale(scale),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(14.dp))
+                .background(pillColor)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                contentDescription = tab.label,
+                tint = contentColor,
+                modifier = Modifier.size(22.dp)
+            )
+            if (showBadge) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(1.5.dp)
+                        .clip(CircleShape)
+                        .background(WarmCoral)
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = tab.label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+fun KinoraProfileActions(
+    userName: String,
+    userPhotoUri: String?,
+    onOpenProfile: () -> Unit,
+    showSettingsIcon: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(CircleShape)
+                .clickable(onClick = onOpenProfile)
+                .testTag("nav_tab_profile"),
+            contentAlignment = Alignment.Center
+        ) {
+            KinoraAvatar(
+                name = userName.ifBlank { "K" },
+                photoUri = userPhotoUri,
+                size = 38.dp
+            )
+        }
+        if (showSettingsIcon) {
+            IconButton(
+                onClick = onOpenProfile,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("header_settings_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = "Profile and Settings",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp)
+                )
             }
         }
     }
@@ -219,6 +364,8 @@ fun KinoraAvatar(
     name: String,
     photoUri: String?,
     size: Dp = 48.dp,
+    showRing: Boolean = true,
+    shape: Shape = CircleShape,
     modifier: Modifier = Modifier
 ) {
     val initials = remember(name) {
@@ -229,43 +376,54 @@ fun KinoraAvatar(
             else -> "K"
         }
     }
-    val paletteColors = remember(name) {
-        val hash = kotlin.math.abs(name.hashCode())
-        when (hash % 4) {
-            0 -> Color(0xFFFCE7DF) to Color(0xFFD0603C)
-            1 -> Color(0xFFE7F5EE) to Color(0xFF2E7D5B)
-            2 -> Color(0xFFF4ECF7) to Color(0xFF6A4C93)
-            else -> Color(0xFFFFF4E4) to Color(0xFFB36215)
-        }
+    val hash = remember(name) { kotlin.math.abs(name.hashCode()) % 4 }
+    val bgTint = when (hash) {
+        0 -> KinoraAdaptiveTints.peachContainer()
+        1 -> KinoraAdaptiveTints.greenContainer()
+        2 -> KinoraAdaptiveTints.lavenderContainer()
+        else -> KinoraAdaptiveTints.amberContainer()
+    }
+    val textTint = when (hash) {
+        0 -> WarmCoral
+        1 -> SoftGreen
+        2 -> SoftLavender
+        else -> SoftAmber
     }
 
-    Box(
-        modifier = modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(
-                Brush.linearGradient(
-                    listOf(paletteColors.first, paletteColors.first.copy(alpha = 0.75f))
-                )
-            ),
-        contentAlignment = Alignment.Center
+    Surface(
+        modifier = modifier.size(size),
+        shape = shape,
+        color = Color.Transparent,
+        border = if (showRing) BorderStroke(1.5.dp, textTint.copy(alpha = 0.25f)) else null
     ) {
-        if (!photoUri.isNullOrBlank()) {
-            AsyncImage(
-                model = Uri.parse(photoUri),
-                contentDescription = "$name photo",
-                modifier = Modifier
-                    .size(size)
-                    .clip(CircleShape),
-                contentScale = ContentScale.Crop
-            )
-        } else {
-            Text(
-                text = initials,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = paletteColors.second
-            )
+        Box(
+            modifier = Modifier
+                .size(size)
+                .clip(shape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(bgTint, bgTint.copy(alpha = 0.85f))
+                    )
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (!photoUri.isNullOrBlank()) {
+                AsyncImage(
+                    model = Uri.parse(photoUri),
+                    contentDescription = "$name photo",
+                    modifier = Modifier
+                        .size(size)
+                        .clip(shape),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Text(
+                    text = initials,
+                    style = if (size >= 64.dp) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = textTint
+                )
+            }
         }
     }
 }
@@ -282,46 +440,56 @@ fun ContactActionCard(
 ) {
     val dueLabel = DateFormatHelper.relativeDueLabel(contact.nextReminderAt)
     val isOverdueOrToday = dueLabel == "Overdue" || dueLabel == "Today"
+    val statusBg = if (isOverdueOrToday) KinoraAdaptiveTints.peachContainer() else KinoraAdaptiveTints.greenContainer()
+    val statusFg = if (isOverdueOrToday) WarmCoral else SoftGreen
+    val favScale by animateFloatAsState(
+        targetValue = if (contact.isFavorite) 1.12f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "favScale"
+    )
 
     Card(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onOpenProfile)
             .testTag("contact_card_${contact.id}"),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                KinoraAvatar(name = contact.fullName, photoUri = contact.photoUri, size = 50.dp)
+                KinoraAvatar(name = contact.fullName, photoUri = contact.photoUri, size = 54.dp)
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = contact.fullName,
                             style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = if (isOverdueOrToday) SoftPeach else SoftGreenTint
+                            color = statusBg
                         ) {
                             Text(
                                 text = dueLabel,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (isOverdueOrToday) WarmCoral else SoftGreen,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                fontWeight = FontWeight.SemiBold,
+                                color = statusFg,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 3.dp)
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
                         text = "${contact.relationshipCategory} • ${CommChannel.entries.firstOrNull { it.name == contact.preferredChannel }?.label ?: "Phone Call"}",
                         style = MaterialTheme.typography.bodySmall,
@@ -329,17 +497,29 @@ fun ContactActionCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = "Last: ${DateFormatHelper.formatShortDate(contact.lastContactedAt)} • Next: ${DateFormatHelper.formatShortDate(contact.nextReminderAt)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Schedule,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Last ${DateFormatHelper.formatShortDate(contact.lastContactedAt)} • Next ${DateFormatHelper.formatShortDate(contact.nextReminderAt)}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
                 IconButton(
                     onClick = onToggleFavorite,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
+                        .scale(favScale)
                         .testTag("favorite_btn_${contact.id}")
                 ) {
                     Icon(
@@ -351,21 +531,25 @@ fun ContactActionCard(
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
             Spacer(modifier = Modifier.height(10.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedButton(
+                Button(
                     onClick = onCall,
                     modifier = Modifier
                         .weight(1f)
                         .heightIn(min = 48.dp)
                         .testTag("call_btn_${contact.id}"),
                     shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = KinoraAdaptiveTints.peachContainer(),
+                        contentColor = WarmCoral
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Call,
@@ -373,7 +557,7 @@ fun ContactActionCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Call", style = MaterialTheme.typography.labelMedium)
+                    Text("Call", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 }
                 OutlinedButton(
                     onClick = onMessage,
@@ -399,15 +583,18 @@ fun ContactActionCard(
                         .testTag("mark_done_btn_${contact.id}"),
                     shape = RoundedCornerShape(14.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = SoftGreenTint,
+                        containerColor = KinoraAdaptiveTints.greenContainer(),
                         contentColor = SoftGreen
-                    )
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 0.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
                         contentDescription = "Record completed contact",
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("Done", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -460,7 +647,7 @@ fun LogCommunicationDialog(
                             onClick = { selectedChannel = channel.name },
                             label = { Text(channel.label) },
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = SoftPeach,
+                                selectedContainerColor = KinoraAdaptiveTints.peachContainer(),
                                 selectedLabelColor = WarmCoral
                             )
                         )
@@ -469,7 +656,7 @@ fun LogCommunicationDialog(
                 Spacer(modifier = Modifier.height(12.dp))
                 OutlinedTextField(
                     value = notes,
-                    onValueChange = { notes = it },
+                    onValueChange = { if (it.length <= 1000) notes = it },
                     label = { Text("Conversation notes (optional)") },
                     placeholder = { Text("e.g., She is writing her final exam next week") },
                     modifier = Modifier
@@ -577,7 +764,7 @@ fun SmartFollowUpDialog(
                         Spacer(modifier = Modifier.height(8.dp))
                         Surface(
                             shape = RoundedCornerShape(16.dp),
-                            color = SoftPeach.copy(alpha = 0.6f)
+                            color = KinoraAdaptiveTints.peachContainer().copy(alpha = 0.65f)
                         ) {
                             Column(modifier = Modifier.padding(12.dp)) {
                                 Text(
@@ -729,7 +916,7 @@ fun AddEditContactDialog(
 
                 OutlinedTextField(
                     value = fullName,
-                    onValueChange = { fullName = it; validationError = null },
+                    onValueChange = { if (it.length <= 80) { fullName = it; validationError = null } },
                     label = { Text("Full name *") },
                     singleLine = true,
                     modifier = Modifier
@@ -742,7 +929,7 @@ fun AddEditContactDialog(
 
                 OutlinedTextField(
                     value = phoneNumber,
-                    onValueChange = { phoneNumber = it; validationError = null },
+                    onValueChange = { if (it.length <= 32) { phoneNumber = it; validationError = null } },
                     label = { Text("Phone number") },
                     placeholder = { Text("+1 555 234 5678") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -802,7 +989,7 @@ fun AddEditContactDialog(
                     ) {
                         OutlinedTextField(
                             value = newCategoryText,
-                            onValueChange = { newCategoryText = it },
+                            onValueChange = { if (it.length <= 40) newCategoryText = it },
                             label = { Text("Custom category name") },
                             singleLine = true,
                             modifier = Modifier.weight(1f),
@@ -862,8 +1049,8 @@ fun AddEditContactDialog(
                     Spacer(modifier = Modifier.height(8.dp))
                     OutlinedTextField(
                         value = customIntervalDays,
-                        onValueChange = { customIntervalDays = it.filter(Char::isDigit) },
-                        label = { Text("Remind every X days") },
+                        onValueChange = { customIntervalDays = it.filter(Char::isDigit).take(3); validationError = null },
+                        label = { Text("Remind every X days (1–365)") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -877,7 +1064,10 @@ fun AddEditContactDialog(
                     style = MaterialTheme.typography.labelLarge
                 )
                 Spacer(modifier = Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     listOf(9 to 0, 12 to 30, 18 to 0, 19 to 0, 20 to 30).forEach { (h, m) ->
                         val mins = h * 60 + m
                         FilterChip(
@@ -941,7 +1131,7 @@ fun AddEditContactDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = location,
-                        onValueChange = { location = it },
+                        onValueChange = { if (it.length <= 80) location = it },
                         label = { Text("Location (optional)") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
@@ -949,7 +1139,7 @@ fun AddEditContactDialog(
                     )
                     OutlinedTextField(
                         value = preferredLanguage,
-                        onValueChange = { preferredLanguage = it },
+                        onValueChange = { if (it.length <= 40) preferredLanguage = it },
                         label = { Text("Language") },
                         singleLine = true,
                         modifier = Modifier.weight(1f),
@@ -960,7 +1150,7 @@ fun AddEditContactDialog(
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(
                     value = personalNotes,
-                    onValueChange = { personalNotes = it },
+                    onValueChange = { if (it.length <= 1000) personalNotes = it },
                     label = { Text("Personal notes & memories") },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth(),
@@ -1021,9 +1211,32 @@ fun AddEditContactDialog(
                             validationError = "Please enter a valid phone number (6–15 digits) or leave blank."
                             return@Button
                         }
-                        val bMonth = birthdayMonth.toIntOrNull()?.takeIf { it in 1..12 } ?: 0
-                        val bDay = birthdayDay.toIntOrNull()?.takeIf { it in 1..31 } ?: 0
-                        val bYear = birthdayYear.toIntOrNull()?.takeIf { it in 1900..2100 } ?: 0
+                        val parsedCustomDays = customIntervalDays.toIntOrNull()
+                        if (frequency == ReminderFrequency.CUSTOM.name && parsedCustomDays !in 1..365) {
+                            validationError = "Please enter a custom interval between 1 and 365 days."
+                            return@Button
+                        }
+                        val hasBirthdayInput = birthdayMonth.isNotBlank() ||
+                            birthdayDay.isNotBlank() ||
+                            birthdayYear.isNotBlank()
+                        var bMonth = 0
+                        var bDay = 0
+                        var bYear = 0
+                        if (hasBirthdayInput) {
+                            val parsedM = birthdayMonth.toIntOrNull()
+                            val parsedD = birthdayDay.toIntOrNull()
+                            val parsedY = if (birthdayYear.isBlank()) 0 else birthdayYear.toIntOrNull()
+                            if (parsedM == null || parsedD == null || parsedY == null ||
+                                (birthdayYear.isNotBlank() && parsedY !in 1900..2100) ||
+                                !KinoraRepository.isValidCalendarDate(parsedM, parsedD, parsedY)
+                            ) {
+                                validationError = "Please enter a valid birthday date (MM/DD) or leave all birthday fields empty."
+                                return@Button
+                            }
+                            bMonth = parsedM
+                            bDay = parsedD
+                            bYear = parsedY
+                        }
                         val entity = (initialContact ?: ContactEntity(
                             fullName = fullName.trim(),
                             phoneNumber = phoneNumber.trim(),
@@ -1038,7 +1251,7 @@ fun AddEditContactDialog(
                             personalNotes = personalNotes.trim(),
                             preferredChannel = preferredChannel,
                             frequency = frequency,
-                            customIntervalDays = (customIntervalDays.toIntOrNull() ?: 5).coerceIn(1, 365),
+                            customIntervalDays = (parsedCustomDays ?: 5).coerceIn(1, 365),
                             preferredTimeMinutes = preferredHour * 60 + preferredMinute,
                             preferredDaysOfWeek = selectedDays.sorted().joinToString(","),
                             birthdayMonth = bMonth,
@@ -1120,7 +1333,7 @@ fun AddOccasionDialog(
 
                 OutlinedTextField(
                     value = contactName,
-                    onValueChange = { contactName = it; error = null },
+                    onValueChange = { if (it.length <= 80) { contactName = it; error = null } },
                     label = { Text("Person's name *") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -1129,7 +1342,7 @@ fun AddOccasionDialog(
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
                     value = title,
-                    onValueChange = { title = it; error = null },
+                    onValueChange = { if (it.length <= 100) { title = it; error = null } },
                     label = { Text("Occasion title *") },
                     placeholder = { Text("e.g., Mum's Birthday") },
                     singleLine = true,
@@ -1186,7 +1399,7 @@ fun AddOccasionDialog(
                 Spacer(modifier = Modifier.height(8.dp))
                 OutlinedTextField(
                     value = notes,
-                    onValueChange = { notes = it },
+                    onValueChange = { if (it.length <= 400) notes = it },
                     label = { Text("Notes (optional)") },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(14.dp)
@@ -1203,8 +1416,13 @@ fun AddOccasionDialog(
                         onClick = {
                             val m = month.toIntOrNull()
                             val d = day.toIntOrNull()
-                            if (contactName.isBlank() || title.isBlank() || m !in 1..12 || d !in 1..31) {
-                                error = "Enter name, title, valid month (1-12), and day (1-31)."
+                            val parsedYear = if (year.isBlank()) 0 else year.toIntOrNull()
+                            if (contactName.isBlank() || title.isBlank() ||
+                                m == null || d == null || parsedYear == null ||
+                                (year.isNotBlank() && parsedYear !in 1900..2100) ||
+                                !KinoraRepository.isValidCalendarDate(m, d, parsedYear)
+                            ) {
+                                error = "Enter name, title, and a valid calendar date (e.g., MM/DD)."
                                 return@Button
                             }
                             onSave(
@@ -1213,9 +1431,9 @@ fun AddOccasionDialog(
                                     contactName = contactName.trim(),
                                     title = title.trim(),
                                     occasionType = occasionType,
-                                    month = m!!,
-                                    day = d!!,
-                                    year = year.toIntOrNull() ?: 0,
+                                    month = m,
+                                    day = d,
+                                    year = parsedYear,
                                     advanceReminderDays = (advanceDays.toIntOrNull() ?: 1).coerceIn(0, 30),
                                     notes = notes.trim()
                                 )
@@ -1241,9 +1459,10 @@ fun KinoraEmptyCard(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+        shape = RoundedCornerShape(24.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        tonalElevation = 1.dp
     ) {
         Column(
             modifier = Modifier.padding(24.dp),
@@ -1251,9 +1470,9 @@ fun KinoraEmptyCard(
         ) {
             Box(
                 modifier = Modifier
-                    .size(52.dp)
+                    .size(56.dp)
                     .clip(CircleShape)
-                    .background(SoftPeach),
+                    .background(KinoraAdaptiveTints.peachContainer()),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(icon, contentDescription = null, tint = WarmCoral, modifier = Modifier.size(26.dp))
@@ -1264,12 +1483,18 @@ fun KinoraEmptyCard(
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
             if (actionLabel != null && onAction != null) {
                 Spacer(modifier = Modifier.height(14.dp))
-                Button(onClick = onAction, shape = RoundedCornerShape(14.dp)) {
-                    Text(actionLabel)
+                Button(
+                    onClick = onAction,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = WarmCoral),
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) {
+                    Text(actionLabel, color = Color.White)
                 }
             }
         }
@@ -1280,27 +1505,45 @@ fun KinoraEmptyCard(
 fun KinoraStatPill(
     label: String,
     value: String,
-    containerColor: Color = SoftPeach,
+    containerColor: Color = KinoraAdaptiveTints.peachContainer(),
     accentColor: Color = WarmCoral,
+    icon: ImageVector? = null,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(18.dp),
-        color = containerColor
+        shape = RoundedCornerShape(20.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.2f))
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Text(
-                text = value,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                color = accentColor
-            )
-            Spacer(modifier = Modifier.height(2.dp))
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor
+                )
+                if (icon != null) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accentColor.copy(alpha = 0.8f),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -1311,7 +1554,7 @@ fun ReminderBadgeRow(
     icon: ImageVector = Icons.Rounded.Schedule,
     text: String,
     tint: Color = SoftAmber,
-    bg: Color = SoftAmberTint
+    bg: Color = KinoraAdaptiveTints.amberContainer()
 ) {
     Surface(shape = RoundedCornerShape(50), color = bg) {
         Row(

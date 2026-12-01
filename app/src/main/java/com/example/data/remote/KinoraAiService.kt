@@ -160,17 +160,26 @@ class KinoraAiService {
             val response = withTimeout(TIMEOUT_MS) {
                 conversationModel.generateContent(prompt)
             }
-            val jsonString = response.text ?: throw IllegalStateException("Gemini returned an empty response.")
-            val root = JSONObject(jsonString)
-            val arr = root.getJSONArray("ideas")
-            (0 until arr.length()).map { idx ->
-                val obj = arr.getJSONObject(idx)
-                ConversationIdea(
-                    title = obj.getString("title"),
-                    starter = obj.getString("starter"),
-                    whyItWorks = obj.getString("whyItWorks")
+            val raw = response.text ?: throw IllegalStateException("Gemini returned an empty response.")
+            val root = extractJsonObject(raw)
+            val arr = root.optJSONArray("ideas")
+                ?: throw IllegalStateException("Unexpected AI response format.")
+            val ideas = (0 until arr.length()).mapNotNull { idx ->
+                val obj = arr.optJSONObject(idx) ?: return@mapNotNull null
+                val title = obj.optString("title", "").trim()
+                val starter = obj.optString("starter", "").trim()
+                val whyItWorks = obj.optString("whyItWorks", "").trim()
+                if (starter.isBlank()) null
+                else ConversationIdea(
+                    title = title.ifBlank { "Warm Check-in" },
+                    starter = starter,
+                    whyItWorks = whyItWorks.ifBlank { "Natural and easy to respond to." }
                 )
             }
+            if (ideas.isEmpty()) {
+                throw IllegalStateException("No conversation ideas returned.")
+            }
+            ideas
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Conversation starter generation timed out", e)
             throw IllegalStateException("Suggestion request timed out after 60 seconds. Please try again.", e)
@@ -214,8 +223,12 @@ class KinoraAiService {
                     }
                 }
             }
-            if (accumulated.isBlank()) {
+            val finalMessage = accumulated.toString().trim()
+            if (finalMessage.isEmpty()) {
                 throw IllegalStateException("Gemini returned an empty message.")
+            }
+            if (finalMessage != accumulated.toString()) {
+                emit(finalMessage)
             }
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Message streaming timed out", e)
@@ -289,11 +302,17 @@ class KinoraAiService {
             val response = withTimeout(TIMEOUT_MS) {
                 followUpModel.generateContent(prompt)
             }
-            val json = JSONObject(response.text ?: throw IllegalStateException("Empty follow-up response"))
+            val json = extractJsonObject(
+                response.text ?: throw IllegalStateException("Empty follow-up response")
+            )
+            val promptQuestion = json.optString("promptQuestion", "").trim()
+                .ifBlank { "Would you like to check back in with $safeName in a few days?" }
+            val suggestedMessage = json.optString("suggestedMessage", "").trim()
+                .ifBlank { "Hi $safeName, just wanted to follow up on our last chat!" }
             SmartFollowUpSuggestion(
-                promptQuestion = json.getString("promptQuestion"),
+                promptQuestion = promptQuestion,
                 suggestedDaysFromNow = json.optInt("suggestedDaysFromNow", 5).coerceIn(1, 21),
-                suggestedMessage = json.getString("suggestedMessage")
+                suggestedMessage = suggestedMessage
             )
         } catch (e: TimeoutCancellationException) {
             Log.e(TAG, "Follow-up suggestion timed out", e)
@@ -304,5 +323,21 @@ class KinoraAiService {
             Log.e(TAG, "Failed to generate follow-up suggestion", e)
             throw e
         }
+    }
+
+    private fun extractJsonObject(raw: String): JSONObject {
+        val cleaned = raw.trim()
+            .removePrefix("```json")
+            .removePrefix("```")
+            .removeSuffix("```")
+            .trim()
+        val start = cleaned.indexOf('{')
+        val end = cleaned.lastIndexOf('}')
+        val jsonCandidate = if (start >= 0 && end > start) {
+            cleaned.substring(start, end + 1)
+        } else {
+            cleaned
+        }
+        return JSONObject(jsonCandidate)
     }
 }

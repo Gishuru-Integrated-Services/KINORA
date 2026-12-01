@@ -50,6 +50,12 @@ interface CommunicationLogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertLogs(logs: List<CommunicationLogEntity>)
 
+    @Query("SELECT * FROM communication_logs WHERE contactId = :contactId ORDER BY timestamp DESC LIMIT 1")
+    suspend fun getLatestLogForContact(contactId: String): CommunicationLogEntity?
+
+    @Query("UPDATE communication_logs SET followUpDate = :followUpDate, followUpNote = :followUpNote, followUpDone = 0 WHERE id = :logId")
+    suspend fun attachFollowUpToLog(logId: String, followUpDate: Long, followUpNote: String)
+
     @Query("UPDATE communication_logs SET followUpDone = 1 WHERE id = :logId")
     suspend fun markFollowUpDone(logId: String)
 
@@ -70,6 +76,9 @@ interface SpecialOccasionDao {
 
     @Query("SELECT * FROM special_occasions")
     suspend fun getAllOccasionsSnapshot(): List<SpecialOccasionEntity>
+
+    @Query("SELECT * FROM special_occasions WHERE contactId = :contactId AND occasionType = :occasionType LIMIT 1")
+    suspend fun getOccasionForContactAndType(contactId: String, occasionType: String): SpecialOccasionEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertOccasion(occasion: SpecialOccasionEntity)
@@ -113,6 +122,9 @@ interface CustomCategoryDao {
     @Query("SELECT * FROM custom_categories ORDER BY name ASC")
     fun observeCategories(): Flow<List<CustomCategoryEntity>>
 
+    @Query("SELECT * FROM custom_categories ORDER BY name ASC")
+    suspend fun getAllCategoriesSnapshot(): List<CustomCategoryEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCategory(category: CustomCategoryEntity)
 
@@ -127,6 +139,9 @@ interface CustomCategoryDao {
 interface DailyChallengeDao {
     @Query("SELECT * FROM daily_challenge_completions ORDER BY dateKey DESC")
     fun observeCompletions(): Flow<List<DailyChallengeCompletionEntity>>
+
+    @Query("SELECT * FROM daily_challenge_completions ORDER BY dateKey DESC")
+    suspend fun getAllCompletionsSnapshot(): List<DailyChallengeCompletionEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun markCompleted(completion: DailyChallengeCompletionEntity)

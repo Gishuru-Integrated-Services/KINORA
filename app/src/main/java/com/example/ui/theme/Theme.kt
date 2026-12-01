@@ -81,3 +81,37 @@ fun KinoraTheme(
         content = content
     )
 }
+
+object KinoraAdaptiveTints {
+    @Composable
+    fun peachContainer(): Color =
+        if (MaterialTheme.colorScheme.background == DarkBackground) DarkPeachContainer else SoftPeach
+
+    @Composable
+    fun apricotContainer(): Color =
+        if (MaterialTheme.colorScheme.background == DarkBackground) DarkApricotContainer else SoftApricotTint
+
+    @Composable
+    fun greenContainer(): Color =
+        if (MaterialTheme.colorScheme.background == DarkBackground) DarkGreenContainer else SoftGreenTint
+
+    @Composable
+    fun lavenderContainer(): Color =
+        if (MaterialTheme.colorScheme.background == DarkBackground) DarkLavenderContainer else SoftLavenderTint
+
+    @Composable
+    fun amberContainer(): Color =
+        if (MaterialTheme.colorScheme.background == DarkBackground) DarkAmberContainer else SoftAmberTint
+
+    @Composable
+    fun roseContainer(): Color =
+        if (MaterialTheme.colorScheme.background == DarkBackground) DarkRoseContainer else SoftRoseTint
+
+    @Composable
+    fun blushSearchContainer(): Color =
+        if (MaterialTheme.colorScheme.background == DarkBackground) DarkBlushSearch else BlushSearchFill
+
+    @Composable
+    fun blushHighlightContainer(): Color =
+        if (MaterialTheme.colorScheme.background == DarkBackground) DarkBlushHighlight else BlushRowHighlight
+}

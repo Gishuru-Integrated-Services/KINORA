@@ -9,6 +9,7 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.example.data.local.CommunicationLogEntity
 import com.example.data.local.ContactEntity
@@ -25,12 +26,13 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
-import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.WriteBatch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -120,11 +122,19 @@ data class SyncedAiItem(
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
 
+data class RestoredProfilePreferences(
+    val displayName: String,
+    val preferredLanguage: String,
+    val defaultReminderTimeMinutes: Int,
+    val themeModeName: String
+)
+
 data class CloudBackupSnapshot(
     val contacts: List<ContactEntity>,
     val logs: List<CommunicationLogEntity>,
     val occasions: List<SpecialOccasionEntity>,
-    val savedAiItems: List<SavedAiItemEntity>
+    val savedAiItems: List<SavedAiItemEntity>,
+    val profilePreferences: RestoredProfilePreferences? = null
 )
 
 internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
@@ -190,6 +200,8 @@ class CloudBackupRepository(
                 } else {
                     onUnauthenticated()
                 }
+            } catch (_: NoCredentialException) {
+                onUnauthenticated()
             } catch (_: Exception) {
                 onUnauthenticated()
             }
@@ -237,6 +249,9 @@ class CloudBackupRepository(
             } catch (e: GetCredentialCancellationException) {
                 Log.w("Auth", "Google Sign-In cancelled or dismissed: ${e.message}", e)
                 onAuthCancelled()
+            } catch (e: NoCredentialException) {
+                Log.w("Auth", "No Google credentials available on device", e)
+                onAuthError("No Google account found on this device. Please add a Google account in device Settings and try again.")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -279,48 +294,56 @@ class CloudBackupRepository(
             currentPath = userDocRef.path
 
             val existingUserSnap = userDocRef.get().await()
+            val existingContactIds = userDocRef.collection("contacts").get().await()
+                .documents.mapTo(HashSet()) { it.id }
+            val existingLogIds = userDocRef.collection("logs").get().await()
+                .documents.mapTo(HashSet()) { it.id }
+            val existingOccasionIds = userDocRef.collection("occasions").get().await()
+                .documents.mapTo(HashSet()) { it.id }
+            val existingAiIds = userDocRef.collection("saved_ai").get().await()
+                .documents.mapTo(HashSet()) { it.id }
+
+            val batchOps = mutableListOf<(WriteBatch) -> Unit>()
+
             if (existingUserSnap.exists()) {
-                userDocRef.update(
-                    mapOf(
-                        "displayName" to preferences.userName.take(80),
-                        "preferredLanguage" to preferences.preferredLanguage.ifBlank { "English" }.take(40),
-                        "defaultReminderTimeMinutes" to preferences.defaultReminderTimeMinutes.coerceIn(0, 1439),
-                        "themeMode" to preferences.themeMode.name,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val userUpdate = mapOf(
+                    "displayName" to preferences.userName.trim().take(80),
+                    "preferredLanguage" to preferences.preferredLanguage.trim().ifBlank { "English" }.take(40),
+                    "defaultReminderTimeMinutes" to preferences.defaultReminderTimeMinutes.coerceIn(0, 1439),
+                    "themeMode" to preferences.themeMode.name,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                batchOps += { batch -> batch.update(userDocRef, userUpdate) }
             } else {
-                userDocRef.set(
-                    mapOf(
-                        "userId" to uid,
-                        "displayName" to preferences.userName.take(80),
-                        "preferredLanguage" to preferences.preferredLanguage.ifBlank { "English" }.take(40),
-                        "defaultReminderTimeMinutes" to preferences.defaultReminderTimeMinutes.coerceIn(0, 1439),
-                        "themeMode" to preferences.themeMode.name,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                val userCreate = mapOf(
+                    "userId" to uid,
+                    "displayName" to preferences.userName.trim().take(80),
+                    "preferredLanguage" to preferences.preferredLanguage.trim().ifBlank { "English" }.take(40),
+                    "defaultReminderTimeMinutes" to preferences.defaultReminderTimeMinutes.coerceIn(0, 1439),
+                    "themeMode" to preferences.themeMode.name,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                batchOps += { batch -> batch.set(userDocRef, userCreate) }
             }
 
             contacts.forEach { contact ->
+                val cleanName = contact.fullName.trim().take(80)
+                if (cleanName.isEmpty()) return@forEach
                 val docId = sanitizeFirestoreId(contact.id)
                 val docRef = userDocRef.collection("contacts").document(docId)
-                currentPath = docRef.path
-                val existing = docRef.get().await()
-                val basePayload = mutableMapOf<String, Any?>(
-                    "userId" to uid,
-                    "fullName" to contact.fullName.take(80),
-                    "phoneNumber" to contact.phoneNumber.take(32),
-                    "relationshipCategory" to contact.relationshipCategory.ifBlank { "Other Important People" }.take(50),
-                    "location" to contact.location.takeIf { it.isNotBlank() }?.take(80),
-                    "preferredChannel" to contact.preferredChannel.take(30),
+                val payload = mutableMapOf<String, Any>(
+                    "fullName" to cleanName,
+                    "phoneNumber" to contact.phoneNumber.trim().take(32),
+                    "relationshipCategory" to contact.relationshipCategory.trim().ifBlank { "Other Important People" }.take(50),
+                    "location" to contact.location.trim().take(80),
+                    "preferredChannel" to contact.preferredChannel.trim().ifBlank { "PHONE_CALL" }.take(30),
                     "preferredTimeMinutes" to contact.preferredTimeMinutes.coerceIn(0, 1439),
-                    "frequency" to contact.frequency.take(30),
+                    "frequency" to contact.frequency.trim().ifBlank { "ONCE_A_WEEK" }.take(30),
                     "customIntervalDays" to contact.customIntervalDays.coerceIn(1, 365),
-                    "preferredDaysOfWeek" to contact.preferredDaysOfWeek.take(30),
-                    "personalNotes" to contact.personalNotes.takeIf { it.isNotBlank() }?.take(1000),
-                    "preferredLanguage" to contact.preferredLanguage.takeIf { it.isNotBlank() }?.take(40),
+                    "preferredDaysOfWeek" to contact.preferredDaysOfWeek.trim().take(30),
+                    "personalNotes" to contact.personalNotes.trim().take(1000),
+                    "preferredLanguage" to contact.preferredLanguage.trim().take(40),
                     "favorite" to contact.isFavorite,
                     "notificationsEnabled" to contact.notificationsEnabled,
                     "callReminderEnabled" to contact.callReminderEnabled,
@@ -332,102 +355,89 @@ class CloudBackupRepository(
                     "nextReminderEpochMs" to contact.nextReminderAt.coerceAtLeast(0L),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                if (existing.exists()) {
-                    basePayload.remove("userId")
-                    @Suppress("UNCHECKED_CAST")
-                    docRef.update(basePayload.filterValues { it != null } as Map<String, Any>).await()
+                if (docId in existingContactIds) {
+                    batchOps += { batch -> batch.update(docRef, payload) }
                 } else {
-                    basePayload["createdAt"] = FieldValue.serverTimestamp()
-                    @Suppress("UNCHECKED_CAST")
-                    docRef.set(basePayload.filterValues { it != null } as Map<String, Any>).await()
+                    payload["userId"] = uid
+                    payload["createdAt"] = FieldValue.serverTimestamp()
+                    batchOps += { batch -> batch.set(docRef, payload) }
                 }
             }
 
             logs.forEach { log ->
                 val docId = sanitizeFirestoreId(log.id)
                 val docRef = userDocRef.collection("logs").document(docId)
-                currentPath = docRef.path
-                val existing = docRef.get().await()
-                val payload = mutableMapOf<String, Any?>(
-                    "userId" to uid,
-                    "contactId" to sanitizeFirestoreId(log.contactId),
-                    "contactName" to log.contactName.take(80),
+                val payload = mutableMapOf<String, Any>(
+                    "contactName" to log.contactName.trim().ifBlank { "Contact" }.take(80),
                     "timestampEpochMs" to log.timestamp.coerceAtLeast(0L),
-                    "channel" to log.channel.take(30),
-                    "notes" to log.notes.takeIf { it.isNotBlank() }?.take(1000),
+                    "channel" to log.channel.trim().ifBlank { "PHONE_CALL" }.take(30),
+                    "notes" to log.notes.trim().take(1000),
                     "followUpEpochMs" to log.followUpDate.coerceAtLeast(0L),
-                    "followUpNote" to log.followUpNote.takeIf { it.isNotBlank() }?.take(500),
+                    "followUpNote" to log.followUpNote.trim().take(500),
                     "followUpDone" to log.followUpDone,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                if (existing.exists()) {
-                    payload.remove("userId")
-                    payload.remove("contactId")
-                    @Suppress("UNCHECKED_CAST")
-                    docRef.update(payload.filterValues { it != null } as Map<String, Any>).await()
+                if (docId in existingLogIds) {
+                    batchOps += { batch -> batch.update(docRef, payload) }
                 } else {
+                    payload["userId"] = uid
+                    payload["contactId"] = sanitizeFirestoreId(log.contactId)
                     payload["createdAt"] = FieldValue.serverTimestamp()
-                    @Suppress("UNCHECKED_CAST")
-                    docRef.set(payload.filterValues { it != null } as Map<String, Any>).await()
+                    batchOps += { batch -> batch.set(docRef, payload) }
                 }
             }
 
             occasions.forEach { occ ->
+                val cleanName = occ.contactName.trim().ifBlank { "Contact" }.take(80)
+                val cleanTitle = occ.title.trim().ifBlank { "Special Occasion" }.take(120)
                 val docId = sanitizeFirestoreId(occ.id)
                 val docRef = userDocRef.collection("occasions").document(docId)
-                currentPath = docRef.path
-                val existing = docRef.get().await()
-                val payload = mutableMapOf<String, Any?>(
-                    "userId" to uid,
-                    "contactId" to occ.contactId?.let { sanitizeFirestoreId(it) },
-                    "contactName" to occ.contactName.take(80),
-                    "title" to occ.title.take(120),
-                    "occasionType" to occ.occasionType.take(40),
+                val payload = mutableMapOf<String, Any>(
+                    "contactId" to (occ.contactId?.takeIf { it.isNotBlank() }?.let { sanitizeFirestoreId(it) } ?: ""),
+                    "contactName" to cleanName,
+                    "title" to cleanTitle,
+                    "occasionType" to occ.occasionType.trim().ifBlank { "BIRTHDAY" }.take(40),
                     "month" to occ.month.coerceIn(1, 12),
                     "day" to occ.day.coerceIn(1, 31),
                     "year" to occ.year.coerceIn(0, 2100),
                     "advanceReminderDays" to occ.advanceReminderDays.coerceIn(0, 30),
-                    "notes" to occ.notes.takeIf { it.isNotBlank() }?.take(500),
+                    "notes" to occ.notes.trim().take(500),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                if (existing.exists()) {
-                    payload.remove("userId")
-                    @Suppress("UNCHECKED_CAST")
-                    docRef.update(payload.filterValues { it != null } as Map<String, Any>).await()
+                if (docId in existingOccasionIds) {
+                    batchOps += { batch -> batch.update(docRef, payload) }
                 } else {
+                    payload["userId"] = uid
                     payload["createdAt"] = FieldValue.serverTimestamp()
-                    @Suppress("UNCHECKED_CAST")
-                    docRef.set(payload.filterValues { it != null } as Map<String, Any>).await()
+                    batchOps += { batch -> batch.set(docRef, payload) }
                 }
             }
 
             savedAiItems.forEach { item ->
+                val cleanContent = item.content.trim().take(2000)
+                if (cleanContent.isEmpty()) return@forEach
                 val docId = sanitizeFirestoreId(item.id)
                 val docRef = userDocRef.collection("saved_ai").document(docId)
-                currentPath = docRef.path
-                val existing = docRef.get().await()
-                val payload = mutableMapOf<String, Any?>(
-                    "userId" to uid,
-                    "itemType" to item.itemType.take(40),
-                    "contactId" to item.contactId?.let { sanitizeFirestoreId(it) },
-                    "contactName" to item.contactName?.takeIf { it.isNotBlank() }?.take(80),
-                    "category" to item.category.take(60),
-                    "tone" to item.tone?.takeIf { it.isNotBlank() }?.take(60),
-                    "content" to item.content.take(2000),
+                val payload = mutableMapOf<String, Any>(
+                    "contactId" to (item.contactId?.takeIf { it.isNotBlank() }?.let { sanitizeFirestoreId(it) } ?: ""),
+                    "contactName" to (item.contactName?.trim()?.take(80) ?: ""),
+                    "category" to item.category.trim().ifBlank { "General" }.take(60),
+                    "tone" to (item.tone?.trim()?.take(60) ?: ""),
+                    "content" to cleanContent,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
-                if (existing.exists()) {
-                    payload.remove("userId")
-                    payload.remove("itemType")
-                    @Suppress("UNCHECKED_CAST")
-                    docRef.update(payload.filterValues { it != null } as Map<String, Any>).await()
+                if (docId in existingAiIds) {
+                    batchOps += { batch -> batch.update(docRef, payload) }
                 } else {
+                    payload["userId"] = uid
+                    payload["itemType"] = item.itemType.trim().ifBlank { "MESSAGE" }.take(40)
                     payload["createdAt"] = FieldValue.serverTimestamp()
-                    @Suppress("UNCHECKED_CAST")
-                    docRef.set(payload.filterValues { it != null } as Map<String, Any>).await()
+                    batchOps += { batch -> batch.set(docRef, payload) }
                 }
             }
 
+            currentPath = "${userDocRef.path}/batch_write"
+            commitInBatches(batchOps)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -442,6 +452,19 @@ class CloudBackupRepository(
         return try {
             val uid = requireUserId()
             val userDocRef = db.collection("users").document(uid)
+
+            currentPath = userDocRef.path
+            val userSnap = userDocRef.get().await()
+            val profilePrefs = if (userSnap.exists()) {
+                RestoredProfilePreferences(
+                    displayName = userSnap.getString("displayName").orEmpty(),
+                    preferredLanguage = userSnap.getString("preferredLanguage").orEmpty().ifBlank { "English" },
+                    defaultReminderTimeMinutes = (userSnap.getLong("defaultReminderTimeMinutes") ?: 1140L).toInt(),
+                    themeModeName = userSnap.getString("themeMode").orEmpty().ifBlank { "SYSTEM" }
+                )
+            } else {
+                null
+            }
 
             currentPath = "${userDocRef.path}/contacts"
             val contactsSnap = userDocRef.collection("contacts").get().await()
@@ -535,7 +558,7 @@ class CloudBackupRepository(
                 )
             }
 
-            Result.success(CloudBackupSnapshot(contacts, logs, occasions, aiItems))
+            Result.success(CloudBackupSnapshot(contacts, logs, occasions, aiItems, profilePrefs))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -549,19 +572,29 @@ class CloudBackupRepository(
         return try {
             val uid = requireUserId()
             val userDocRef = db.collection("users").document(uid)
+            val refsToDelete = mutableListOf<DocumentReference>()
             for (sub in listOf("contacts", "logs", "occasions", "saved_ai")) {
                 currentPath = "${userDocRef.path}/$sub"
                 val snap = userDocRef.collection(sub).get().await()
-                snap.documents.forEach { it.reference.delete().await() }
+                snap.documents.forEach { refsToDelete += it.reference }
             }
-            currentPath = userDocRef.path
-            userDocRef.delete().await()
+            refsToDelete += userDocRef
+            currentPath = "${userDocRef.path}/batch_delete"
+            commitInBatches(refsToDelete.map { ref -> { batch: WriteBatch -> batch.delete(ref) } })
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.DELETE, currentPath)
             Result.failure(e)
+        }
+    }
+
+    private suspend fun commitInBatches(ops: List<(WriteBatch) -> Unit>) {
+        ops.chunked(450).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { applyOp -> applyOp(batch) }
+            batch.commit().await()
         }
     }
 

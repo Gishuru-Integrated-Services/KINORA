@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -62,15 +61,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import androidx.compose.ui.graphics.Brush
 import com.example.data.local.CommChannel
 import com.example.data.local.CommunicationLogEntity
 import com.example.data.local.ContactEntity
 import com.example.data.local.ReminderFrequency
+import com.example.ui.components.KinoraAmbientBox
 import com.example.ui.components.KinoraAvatar
 import com.example.ui.components.KinoraEmptyCard
+import com.example.ui.theme.KinoraAdaptiveTints
 import com.example.ui.theme.SoftGreen
-import com.example.ui.theme.SoftGreenTint
-import com.example.ui.theme.SoftPeach
 import com.example.ui.theme.WarmCoral
 import com.example.utils.DateFormatHelper
 
@@ -97,9 +98,7 @@ fun ContactDetailScreen(
 
     if (contact == null) {
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.statusBars),
+            modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -113,10 +112,9 @@ fun ContactDetailScreen(
 
     val pendingFollowUps = logs.filter { it.followUpDate > 0L && !it.followUpDone }
 
-    Box(
+    KinoraAmbientBox(
         modifier = Modifier
             .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.statusBars)
             .windowInsetsPadding(WindowInsets.navigationBars)
     ) {
         LazyColumn(
@@ -157,23 +155,32 @@ fun ContactDetailScreen(
 
             // Profile Header Card
             item {
-                Card(
+                Surface(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    shape = RoundedCornerShape(28.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, WarmCoral.copy(alpha = 0.25f)),
+                    shadowElevation = 2.dp
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        KinoraAdaptiveTints.peachContainer().copy(alpha = 0.72f),
+                                        MaterialTheme.colorScheme.surface
+                                    )
+                                )
+                            )
                             .padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        KinoraAvatar(name = contact.fullName, photoUri = contact.photoUri, size = 78.dp)
+                        KinoraAvatar(name = contact.fullName, photoUri = contact.photoUri, size = 84.dp)
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(contact.fullName, style = MaterialTheme.typography.headlineMedium)
                         Spacer(modifier = Modifier.height(4.dp))
-                        Surface(shape = RoundedCornerShape(50), color = SoftPeach) {
+                        Surface(shape = RoundedCornerShape(50), color = KinoraAdaptiveTints.peachContainer()) {
                             Text(
                                 text = contact.relationshipCategory,
                                 style = MaterialTheme.typography.labelMedium,
@@ -250,7 +257,7 @@ fun ContactDetailScreen(
                                 .heightIn(min = 48.dp),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = SoftGreenTint,
+                                containerColor = KinoraAdaptiveTints.greenContainer(),
                                 contentColor = SoftGreen
                             )
                         ) {
@@ -372,7 +379,7 @@ fun ContactDetailScreen(
                 items(pendingFollowUps, key = { "fu_${it.id}" }) { log ->
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = SoftPeach.copy(alpha = 0.55f),
+                        color = KinoraAdaptiveTints.peachContainer().copy(alpha = 0.65f),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -457,7 +464,6 @@ fun ContactDetailScreen(
                     onClick = {
                         showDeleteConfirm = false
                         onDelete(contact.id)
-                        onBack()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) {

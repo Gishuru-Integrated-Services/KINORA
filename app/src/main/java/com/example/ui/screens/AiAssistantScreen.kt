@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.app.Activity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -82,14 +84,13 @@ import com.example.data.local.SavedAiItemEntity
 import com.example.monetization.AdMobBannerCard
 import com.example.monetization.AdMobConfig
 import com.example.monetization.AdMobManager
+import com.example.ui.components.KinoraAmbientBox
 import com.example.ui.components.KinoraEmptyCard
+import com.example.ui.components.KinoraProfileActions
+import com.example.ui.theme.KinoraAdaptiveTints
 import com.example.ui.theme.SoftAmber
-import com.example.ui.theme.SoftAmberTint
 import com.example.ui.theme.SoftGreen
-import com.example.ui.theme.SoftGreenTint
 import com.example.ui.theme.SoftLavender
-import com.example.ui.theme.SoftLavenderTint
-import com.example.ui.theme.SoftPeach
 import com.example.ui.theme.WarmCoral
 import com.example.utils.ContactActionsHelper
 import com.example.utils.DateFormatHelper
@@ -152,6 +153,7 @@ fun AiAssistantScreen(
     preselectedCategory: String? = null,
     preselectedExtraNote: String? = null,
     navigationNonce: Int = 0,
+    onOpenProfile: () -> Unit = {},
     onGenerateIdeas: (ContactEntity?, String, String, String) -> Unit,
     onGenerateMessage: (ContactEntity?, String, String, String, String, String, String) -> Unit,
     onUpdateMessageText: (String) -> Unit,
@@ -211,7 +213,7 @@ fun AiAssistantScreen(
     var catDropdownMsg by remember { mutableStateOf(false) }
     var toneDropdownMsg by remember { mutableStateOf(false) }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    KinoraAmbientBox(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -238,58 +240,84 @@ fun AiAssistantScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = SoftPeach
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = KinoraAdaptiveTints.peachContainer(),
+                            border = BorderStroke(1.dp, WarmCoral.copy(alpha = 0.25f))
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Stars,
-                                contentDescription = "AI Boost Credits",
-                                tint = WarmCoral,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "${state.preferences.aiBonusCredits} Boosts",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = WarmCoral,
-                                fontWeight = FontWeight.Bold
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Stars,
+                                    contentDescription = "AI Boost Credits",
+                                    tint = WarmCoral,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "${state.preferences.aiBonusCredits} Boosts",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = WarmCoral,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
+                        KinoraProfileActions(
+                            userName = state.preferences.userName,
+                            userPhotoUri = state.preferences.userPhotoUri,
+                            onOpenProfile = onOpenProfile,
+                            showSettingsIcon = false
+                        )
                     }
                 }
             }
 
-            // Sub-navigation Tabs
+            // Modern Pill Segmented Sub-navigation
             item {
                 val tabs = listOf("What to Say", "Write Message", "Saved (${state.savedAiItems.size})")
                 Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                    shape = RoundedCornerShape(22.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
-                    TabRow(
-                        selectedTabIndex = activeTab,
-                        containerColor = MaterialTheme.colorScheme.surface,
-                        contentColor = WarmCoral
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         tabs.forEachIndexed { index, title ->
-                            Tab(
-                                selected = activeTab == index,
-                                onClick = { activeTab = index },
-                                text = {
+                            val selected = activeTab == index
+                            Surface(
+                                shape = RoundedCornerShape(17.dp),
+                                color = if (selected) WarmCoral else Color.Transparent,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 44.dp)
+                                    .clip(RoundedCornerShape(17.dp))
+                                    .clickable { activeTab = index }
+                                    .testTag("ai_subtab_$index")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp)
+                                ) {
                                     Text(
                                         text = title,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
-                                        style = MaterialTheme.typography.labelMedium
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                },
-                                modifier = Modifier.testTag("ai_subtab_$index")
-                            )
+                                }
+                            }
                         }
                     }
                 }
@@ -311,7 +339,7 @@ fun AiAssistantScreen(
                                     onClick = { selectedContact = null },
                                     label = { Text("Anyone") },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = SoftPeach,
+                                        selectedContainerColor = KinoraAdaptiveTints.peachContainer(),
                                         selectedLabelColor = WarmCoral
                                     )
                                 )
@@ -326,7 +354,7 @@ fun AiAssistantScreen(
                                     },
                                     label = { Text(contact.fullName) },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = SoftPeach,
+                                        selectedContainerColor = KinoraAdaptiveTints.peachContainer(),
                                         selectedLabelColor = WarmCoral
                                     )
                                 )
@@ -353,7 +381,7 @@ fun AiAssistantScreen(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(SoftLavenderTint),
+                                        .background(KinoraAdaptiveTints.lavenderContainer()),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
@@ -438,7 +466,7 @@ fun AiAssistantScreen(
 
                             OutlinedTextField(
                                 value = ideaContext,
-                                onValueChange = { ideaContext = it },
+                                onValueChange = { if (it.length <= 400) ideaContext = it },
                                 label = { Text("What's happening in their life? (optional)") },
                                 placeholder = { Text("e.g., Just started a new job or recovering from flu") },
                                 modifier = Modifier.fillMaxWidth(),
@@ -547,7 +575,7 @@ fun AiAssistantScreen(
                                 Column(modifier = Modifier.padding(18.dp)) {
                                     Surface(
                                         shape = RoundedCornerShape(50),
-                                        color = SoftPeach
+                                        color = KinoraAdaptiveTints.peachContainer()
                                     ) {
                                         Text(
                                             text = idea.title,
@@ -568,7 +596,10 @@ fun AiAssistantScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     Spacer(modifier = Modifier.height(12.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
                                         OutlinedButton(
                                             onClick = {
                                                 ContactActionsHelper.copyToClipboard(context, "Conversation Idea", idea.starter)
@@ -599,7 +630,7 @@ fun AiAssistantScreen(
                                         }
                                         Button(
                                             onClick = {
-                                                messageExtraContext = "Build on this idea: ${idea.starter}"
+                                                messageExtraContext = "Build on this idea: ${idea.starter}".take(400)
                                                 activeTab = 1
                                             },
                                             shape = RoundedCornerShape(12.dp),
@@ -632,7 +663,7 @@ fun AiAssistantScreen(
                                     modifier = Modifier
                                         .size(36.dp)
                                         .clip(CircleShape)
-                                        .background(SoftPeach),
+                                        .background(KinoraAdaptiveTints.peachContainer()),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
@@ -648,7 +679,7 @@ fun AiAssistantScreen(
 
                             OutlinedTextField(
                                 value = recipientNameInput,
-                                onValueChange = { recipientNameInput = it },
+                                onValueChange = { if (it.length <= 80) recipientNameInput = it },
                                 label = { Text("Recipient name / nickname") },
                                 placeholder = { Text("e.g., Mom, David, Aunt Sarah") },
                                 singleLine = true,
@@ -767,7 +798,7 @@ fun AiAssistantScreen(
                                             onClick = { messageLength = len },
                                             label = { Text(len) },
                                             colors = FilterChipDefaults.filterChipColors(
-                                                selectedContainerColor = SoftPeach,
+                                                selectedContainerColor = KinoraAdaptiveTints.peachContainer(),
                                                 selectedLabelColor = WarmCoral
                                             )
                                         )
@@ -777,7 +808,7 @@ fun AiAssistantScreen(
 
                             OutlinedTextField(
                                 value = messageExtraContext,
-                                onValueChange = { messageExtraContext = it },
+                                onValueChange = { if (it.length <= 400) messageExtraContext = it },
                                 label = { Text("Personal details or shared memory (optional)") },
                                 placeholder = { Text("e.g., Thank them for Sunday dinner or mention their new puppy") },
                                 minLines = 2,
@@ -975,7 +1006,7 @@ fun AiAssistantScreen(
                                             },
                                             shape = RoundedCornerShape(14.dp),
                                             colors = ButtonDefaults.buttonColors(
-                                                containerColor = SoftGreenTint,
+                                                containerColor = KinoraAdaptiveTints.greenContainer(),
                                                 contentColor = SoftGreen
                                             ),
                                             modifier = Modifier.heightIn(min = 48.dp)
@@ -1042,7 +1073,7 @@ fun AiAssistantScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(22.dp),
-                    color = SoftAmberTint.copy(alpha = 0.7f),
+                    color = KinoraAdaptiveTints.amberContainer().copy(alpha = 0.78f),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Row(
@@ -1105,6 +1136,7 @@ fun AiAssistantScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun SavedAiFavoriteCard(
     item: SavedAiItemEntity,
@@ -1123,8 +1155,12 @@ private fun SavedAiFavoriteCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Surface(shape = RoundedCornerShape(50), color = SoftPeach) {
+                FlowRow(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Surface(shape = RoundedCornerShape(50), color = KinoraAdaptiveTints.peachContainer()) {
                         Text(
                             text = item.category,
                             style = MaterialTheme.typography.labelSmall,
@@ -1133,7 +1169,7 @@ private fun SavedAiFavoriteCard(
                         )
                     }
                     if (!item.tone.isNullOrBlank()) {
-                        Surface(shape = RoundedCornerShape(50), color = SoftLavenderTint) {
+                        Surface(shape = RoundedCornerShape(50), color = KinoraAdaptiveTints.lavenderContainer()) {
                             Text(
                                 text = item.tone,
                                 style = MaterialTheme.typography.labelSmall,

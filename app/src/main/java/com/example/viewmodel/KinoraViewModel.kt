@@ -16,7 +16,9 @@ import com.example.data.local.UserPreferencesRepository
 import com.example.data.remote.CloudBackupRepository
 import com.example.data.remote.KinoraAiService
 import com.example.data.repository.KinoraRepository
+import com.example.utils.KinoraErrorMapper
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -71,7 +73,32 @@ class KinoraViewModel(
     private val _exportedJson = MutableStateFlow<String?>(null)
     val exportedJson: StateFlow<String?> = _exportedJson.asStateFlow()
 
-    private var hasTriggeredInitialDailySuggestion = false
+    private var dailySuggestionJob: Job? = null
+    private var conversationIdeasJob: Job? = null
+    private var messageGenerationJob: Job? = null
+    private var smartFollowUpJob: Job? = null
+    private var cloudSyncJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val prefs = preferencesRepository.preferencesFlow.first { it.onboardingCompleted }
+            val now = System.currentTimeMillis()
+            val endOfToday = Calendar.getInstance().apply {
+                timeInMillis = now
+                set(Calendar.HOUR_OF_DAY, 23)
+                set(Calendar.MINUTE, 59)
+                set(Calendar.SECOND, 59)
+                set(Calendar.MILLISECOND, 999)
+            }.timeInMillis
+            val dueCount = repository.getAllContactsSnapshot().count { it.nextReminderAt <= endOfToday }
+            val nextOccasion = repository.getAllOccasionsSnapshot()
+                .map { it to KinoraRepository.daysUntilOccasion(it.month, it.day, now) }
+                .filter { it.second in 0..30 }
+                .minByOrNull { it.second }
+                ?.let { (occ, days) -> "${occ.title} in $days days" }
+            ensureDailySuggestion(prefs, dueCount, nextOccasion)
+        }
+    }
 
     val dashboardState: StateFlow<KinoraDashboardUiState> = combine(
         preferencesRepository.preferencesFlow,
@@ -125,17 +152,6 @@ class KinoraViewModel(
             nowMillis = now
         )
 
-        if (!hasTriggeredInitialDailySuggestion && base.prefs.onboardingCompleted) {
-            hasTriggeredInitialDailySuggestion = true
-            ensureDailySuggestion(
-                prefs = base.prefs,
-                dueCount = dueContacts.size,
-                upcomingSummary = upcomingOccasions.firstOrNull()?.let { (occ, days) ->
-                    "${occ.title} in $days days"
-                }
-            )
-        }
-
         KinoraDashboardUiState(
             preferences = base.prefs,
             contacts = base.contacts,
@@ -188,30 +204,42 @@ class KinoraViewModel(
 
     fun saveContact(contact: ContactEntity) {
         viewModelScope.launch {
-            val saved = repository.saveContact(contact)
-            scheduleContactAlarm(saved)
-            _snackbarMessage.value = "${saved.fullName} saved"
+            try {
+                val saved = repository.saveContact(contact)
+                if (dashboardState.value.preferences.notificationsEnabled) {
+                    scheduleContactAlarm(saved)
+                }
+                _snackbarMessage.value = "${saved.fullName} saved"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _snackbarMessage.value = KinoraErrorMapper.toUserMessage(e, "Could not save contact.")
+            }
         }
     }
 
     fun importPhoneContacts(imported: List<Pair<String, String>>) {
         viewModelScope.launch {
             val existing = repository.getAllContactsSnapshot()
-            val existingPhones = existing.map { it.phoneNumber.filter(Char::isDigit) }.toSet()
+            val seenPhones = existing.map { it.phoneNumber.filter(Char::isDigit) }.toMutableSet()
             val defaultMinutes = dashboardState.value.preferences.defaultReminderTimeMinutes
+            val notificationsAllowed = dashboardState.value.preferences.notificationsEnabled
             var addedCount = 0
-            imported.forEach { (name, phone) ->
+            imported.forEach { (rawName, phone) ->
+                val cleanName = rawName.trim().take(80)
                 val digits = phone.filter(Char::isDigit)
-                if (digits.isNotEmpty() && !existingPhones.contains(digits)) {
+                if (cleanName.isNotEmpty() && digits.isNotEmpty() && seenPhones.add(digits)) {
                     val saved = repository.saveContact(
                         ContactEntity(
-                            fullName = name,
-                            phoneNumber = phone,
+                            fullName = cleanName,
+                            phoneNumber = phone.trim().take(32),
                             relationshipCategory = DefaultRelationshipCategories.builtIn.first(),
                             preferredTimeMinutes = defaultMinutes
                         )
                     )
-                    scheduleContactAlarm(saved)
+                    if (notificationsAllowed) {
+                        scheduleContactAlarm(saved)
+                    }
                     addedCount++
                 }
             }
@@ -256,17 +284,20 @@ class KinoraViewModel(
         viewModelScope.launch {
             repository.recordCommunication(contact, channel, notes, followUpDate, followUpNote)
             val refreshed = repository.getAllContactsSnapshot().firstOrNull { it.id == contact.id }
-            if (refreshed != null) scheduleContactAlarm(refreshed)
+            if (refreshed != null && dashboardState.value.preferences.notificationsEnabled) {
+                scheduleContactAlarm(refreshed)
+            }
             _snackbarMessage.value = "Connection with ${contact.fullName} recorded"
 
             if (requestSmartFollowUp && notes.isNotBlank()) {
-                generateSmartFollowUp(contact, notes)
+                generateSmartFollowUp(refreshed ?: contact, notes)
             }
         }
     }
 
     fun generateSmartFollowUp(contact: ContactEntity, noteText: String) {
-        viewModelScope.launch {
+        smartFollowUpJob?.cancel()
+        smartFollowUpJob = viewModelScope.launch {
             _smartFollowUpState.value = SmartFollowUpState.Loading
             try {
                 val lang = dashboardState.value.preferences.preferredLanguage
@@ -282,7 +313,7 @@ class KinoraViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Smart follow-up failed", e)
                 _smartFollowUpState.value = SmartFollowUpState.Error(
-                    e.localizedMessage ?: "Could not generate follow-up suggestion."
+                    KinoraErrorMapper.toUserMessage(e, "Could not generate follow-up suggestion.")
                 )
             }
         }
@@ -294,36 +325,38 @@ class KinoraViewModel(
         followUpNote: String
     ) {
         viewModelScope.launch {
+            val safeDays = daysFromNow.coerceIn(1, 30)
             val cal = Calendar.getInstance().apply {
-                add(Calendar.DAY_OF_YEAR, daysFromNow.coerceIn(1, 30))
+                add(Calendar.DAY_OF_YEAR, safeDays)
                 set(Calendar.HOUR_OF_DAY, contact.preferredTimeMinutes / 60)
                 set(Calendar.MINUTE, contact.preferredTimeMinutes % 60)
                 set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
             }
             val targetTime = cal.timeInMillis
-            repository.rescheduleReminder(contact, targetTime)
-            repository.recordCommunication(
-                contact = contact,
-                channel = contact.preferredChannel,
-                notes = "Scheduled smart follow-up",
-                followUpDate = targetTime,
-                followUpNote = followUpNote
-            )
+            val latestContact = repository.getAllContactsSnapshot().firstOrNull { it.id == contact.id } ?: contact
+            repository.scheduleSmartFollowUp(latestContact, targetTime, followUpNote)
+            if (dashboardState.value.preferences.notificationsEnabled) {
+                scheduleContactAlarm(latestContact.copy(snoozedUntil = null, nextReminderAt = targetTime))
+            }
             _smartFollowUpState.value = SmartFollowUpState.Idle
-            _snackbarMessage.value = "Follow-up reminder set for $daysFromNow day(s) from now"
+            _snackbarMessage.value = "Follow-up reminder set for $safeDays day(s) from now"
         }
     }
 
     fun dismissSmartFollowUp() {
+        smartFollowUpJob?.cancel()
         _smartFollowUpState.value = SmartFollowUpState.Idle
     }
 
     fun snoozeReminder(contact: ContactEntity, hours: Int) {
         viewModelScope.launch {
-            val ms = hours * 60L * 60L * 1000L
+            val ms = hours.coerceAtLeast(1) * 60L * 60L * 1000L
             repository.snoozeReminder(contact, ms)
             val updated = contact.copy(nextReminderAt = System.currentTimeMillis() + ms)
-            scheduleContactAlarm(updated)
+            if (dashboardState.value.preferences.notificationsEnabled) {
+                scheduleContactAlarm(updated)
+            }
             _snackbarMessage.value = "Snoozed ${contact.fullName} for ${hours}h"
         }
     }
@@ -331,7 +364,9 @@ class KinoraViewModel(
     fun rescheduleReminder(contact: ContactEntity, newMillis: Long) {
         viewModelScope.launch {
             repository.rescheduleReminder(contact, newMillis)
-            scheduleContactAlarm(contact.copy(nextReminderAt = newMillis))
+            if (dashboardState.value.preferences.notificationsEnabled) {
+                scheduleContactAlarm(contact.copy(nextReminderAt = newMillis))
+            }
             _snackbarMessage.value = "Reminder rescheduled"
         }
     }
@@ -345,8 +380,14 @@ class KinoraViewModel(
 
     fun saveOccasion(occasion: SpecialOccasionEntity) {
         viewModelScope.launch {
-            repository.saveOccasion(occasion)
-            _snackbarMessage.value = "Saved ${occasion.title}"
+            try {
+                repository.saveOccasion(occasion)
+                _snackbarMessage.value = "Saved ${occasion.title}"
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _snackbarMessage.value = KinoraErrorMapper.toUserMessage(e, "Could not save occasion.")
+            }
         }
     }
 
@@ -391,7 +432,8 @@ class KinoraViewModel(
             "${o.title} in $d days"
         }
     ) {
-        viewModelScope.launch {
+        dailySuggestionJob?.cancel()
+        dailySuggestionJob = viewModelScope.launch {
             _dailySuggestionState.value = AiTextState.Loading
             try {
                 val lang = dashboardState.value.preferences.preferredLanguage
@@ -403,7 +445,7 @@ class KinoraViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Daily suggestion failed", e)
                 _dailySuggestionState.value = AiTextState.Error(
-                    e.localizedMessage ?: "Unable to fetch daily suggestion right now."
+                    KinoraErrorMapper.toUserMessage(e, "Unable to fetch daily suggestion right now.")
                 )
             }
         }
@@ -415,7 +457,8 @@ class KinoraViewModel(
         category: String,
         customContext: String
     ) {
-        viewModelScope.launch {
+        conversationIdeasJob?.cancel()
+        conversationIdeasJob = viewModelScope.launch {
             _conversationIdeasState.value = ConversationIdeasState.Loading
             try {
                 val prefs = dashboardState.value.preferences
@@ -441,7 +484,7 @@ class KinoraViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Conversation starter generation failed", e)
                 _conversationIdeasState.value = ConversationIdeasState.Error(
-                    e.localizedMessage ?: "Failed to generate conversation ideas."
+                    KinoraErrorMapper.toUserMessage(e, "Failed to generate conversation ideas.")
                 )
             }
         }
@@ -456,7 +499,8 @@ class KinoraViewModel(
         length: String,
         extraContext: String
     ) {
-        viewModelScope.launch {
+        messageGenerationJob?.cancel()
+        messageGenerationJob = viewModelScope.launch {
             _messageGenerationState.value = MessageGenerationState.Loading
             try {
                 val prefs = dashboardState.value.preferences
@@ -487,7 +531,7 @@ class KinoraViewModel(
             } catch (e: Exception) {
                 Log.e(TAG, "Message generation failed", e)
                 _messageGenerationState.value = MessageGenerationState.Error(
-                    e.localizedMessage ?: "Failed to generate message."
+                    KinoraErrorMapper.toUserMessage(e, "Failed to generate message.")
                 )
             }
         }
@@ -561,6 +605,12 @@ class KinoraViewModel(
                 dailyChallengeNotificationsEnabled = dailyChallengeEnabled,
                 birthdayAdvanceDays = birthdayAdvanceDays
             )
+            val contacts = repository.getAllContactsSnapshot()
+            if (notificationsEnabled) {
+                contacts.forEach { scheduleContactAlarm(it) }
+            } else {
+                contacts.forEach { cancelContactAlarm(it.id) }
+            }
             _snackbarMessage.value = "Notification settings saved"
         }
     }
@@ -588,7 +638,8 @@ class KinoraViewModel(
     }
 
     fun backupToCloudNow() {
-        viewModelScope.launch {
+        if (cloudSyncJob?.isActive == true) return
+        cloudSyncJob = viewModelScope.launch {
             _cloudSyncState.value = CloudSyncState.Loading
             val prefs = preferencesRepository.preferencesFlow.first()
             val contacts = repository.getAllContactsSnapshot()
@@ -610,25 +661,43 @@ class KinoraViewModel(
                 )
             }.onFailure { err ->
                 _cloudSyncState.value = CloudSyncState.Error(
-                    err.localizedMessage ?: "Cloud backup failed."
+                    KinoraErrorMapper.toUserMessage(err, "Cloud backup failed.")
                 )
             }
         }
     }
 
     fun restoreFromCloudNow() {
-        viewModelScope.launch {
+        if (cloudSyncJob?.isActive == true) return
+        cloudSyncJob = viewModelScope.launch {
             _cloudSyncState.value = CloudSyncState.Loading
             val result = cloudBackupRepository.restoreFromCloud()
             result.onSuccess { snapshot ->
                 repository.restoreSnapshot(snapshot)
-                snapshot.contacts.forEach { scheduleContactAlarm(it) }
+                val restoredPrefs = snapshot.profilePreferences
+                if (restoredPrefs != null) {
+                    val existing = preferencesRepository.preferencesFlow.first()
+                    preferencesRepository.updateProfile(
+                        userName = restoredPrefs.displayName.ifBlank { existing.userName },
+                        preferredLanguage = restoredPrefs.preferredLanguage.ifBlank { existing.preferredLanguage },
+                        defaultReminderTimeMinutes = restoredPrefs.defaultReminderTimeMinutes,
+                        photoUri = existing.userPhotoUri
+                    )
+                    val parsedTheme = ThemeMode.entries.firstOrNull { it.name == restoredPrefs.themeModeName }
+                    if (parsedTheme != null) {
+                        preferencesRepository.updateThemeMode(parsedTheme)
+                    }
+                }
+                val notificationsAllowed = preferencesRepository.preferencesFlow.first().notificationsEnabled
+                if (notificationsAllowed) {
+                    snapshot.contacts.forEach { scheduleContactAlarm(it) }
+                }
                 _cloudSyncState.value = CloudSyncState.Success(
                     "Restored ${snapshot.contacts.size} contacts & ${occasionsCount(snapshot.occasions.size)}"
                 )
             }.onFailure { err ->
                 _cloudSyncState.value = CloudSyncState.Error(
-                    err.localizedMessage ?: "Cloud restore failed."
+                    KinoraErrorMapper.toUserMessage(err, "Cloud restore failed.")
                 )
             }
         }
@@ -637,9 +706,19 @@ class KinoraViewModel(
     private fun occasionsCount(n: Int): String = "$n occasion(s)"
 
     fun deleteAllUserData(deleteCloudToo: Boolean) {
-        viewModelScope.launch {
+        if (cloudSyncJob?.isActive == true) return
+        cloudSyncJob = viewModelScope.launch {
             if (deleteCloudToo) {
-                cloudBackupRepository.deleteCloudBackup()
+                val cloudResult = cloudBackupRepository.deleteCloudBackup()
+                if (cloudResult.isFailure) {
+                    val err = cloudResult.exceptionOrNull()
+                    _snackbarMessage.value = if (err != null) {
+                        KinoraErrorMapper.toUserMessage(err, "Could not delete cloud backup.")
+                    } else {
+                        "Could not delete cloud backup."
+                    }
+                    return@launch
+                }
             }
             val contacts = repository.getAllContactsSnapshot()
             contacts.forEach { cancelContactAlarm(it.id) }

@@ -12,6 +12,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -24,7 +26,7 @@ import kotlinx.coroutines.flow.map
         CustomCategoryEntity::class,
         DailyChallengeCompletionEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class KinoraDatabase : RoomDatabase() {
@@ -39,13 +41,27 @@ abstract class KinoraDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: KinoraDatabase? = null
 
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_communication_logs_contactId` ON `communication_logs` (`contactId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_special_occasions_contactId` ON `special_occasions` (`contactId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_saved_ai_items_contactId` ON `saved_ai_items` (`contactId`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): KinoraDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     KinoraDatabase::class.java,
                     "kinora_database"
-                ).fallbackToDestructiveMigration(dropAllTables = false)
+                ).addMigrations(MIGRATION_1_2)
                     .build()
                     .also { INSTANCE = it }
             }

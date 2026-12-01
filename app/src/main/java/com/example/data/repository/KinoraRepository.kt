@@ -20,7 +20,6 @@ import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
-import java.util.UUID
 import kotlin.math.abs
 
 data class DailyChallenge(
@@ -49,7 +48,8 @@ class KinoraRepository(
     private val occasionDao: SpecialOccasionDao,
     private val savedAiDao: SavedAiDao,
     private val customCategoryDao: CustomCategoryDao,
-    private val dailyChallengeDao: DailyChallengeDao
+    private val dailyChallengeDao: DailyChallengeDao,
+    private val runInTransaction: suspend (suspend () -> Unit) -> Unit = { block -> block() }
 ) {
     val contactsFlow: Flow<List<ContactEntity>> = contactDao.observeContacts()
     val logsFlow: Flow<List<CommunicationLogEntity>> = logDao.observeAllLogs()
@@ -69,13 +69,27 @@ class KinoraRepository(
     suspend fun getAllSavedAiSnapshot(): List<SavedAiItemEntity> = savedAiDao.getAllSavedItemsSnapshot()
 
     suspend fun saveContact(contact: ContactEntity, syncBirthdayOccasion: Boolean = true): ContactEntity {
+        val cleanName = contact.fullName.trim().take(80)
+        require(cleanName.isNotEmpty()) { "Contact full name must not be blank." }
+
         val now = System.currentTimeMillis()
+        val safeCustomDays = contact.customIntervalDays.coerceIn(1, 365)
+        val safePreferredMinutes = contact.preferredTimeMinutes.coerceIn(0, 1439)
+        val hasValidBirthday = isValidCalendarDate(
+            month = contact.birthdayMonth,
+            day = contact.birthdayDay,
+            year = contact.birthdayYear
+        )
+        val bMonth = if (hasValidBirthday) contact.birthdayMonth else 0
+        val bDay = if (hasValidBirthday) contact.birthdayDay else 0
+        val bYear = if (hasValidBirthday) contact.birthdayYear.coerceIn(0, 2100) else 0
+
         val computedNext = if (contact.nextReminderAt <= 0L) {
             calculateNextReminderMillis(
                 fromMillis = now,
                 frequency = contact.frequency,
-                customIntervalDays = contact.customIntervalDays,
-                preferredTimeMinutes = contact.preferredTimeMinutes,
+                customIntervalDays = safeCustomDays,
+                preferredTimeMinutes = safePreferredMinutes,
                 preferredDaysOfWeek = contact.preferredDaysOfWeek,
                 includeTodayIfFuture = true
             )
@@ -83,38 +97,52 @@ class KinoraRepository(
             contact.nextReminderAt
         }
         val toSave = contact.copy(
-            fullName = contact.fullName.trim(),
-            phoneNumber = contact.phoneNumber.trim(),
+            fullName = cleanName,
+            phoneNumber = contact.phoneNumber.trim().take(32),
+            relationshipCategory = contact.relationshipCategory.trim().ifBlank { "Other Important People" }.take(50),
+            location = contact.location.trim().take(80),
+            preferredLanguage = contact.preferredLanguage.trim().ifBlank { "English" }.take(40),
+            personalNotes = contact.personalNotes.trim().take(1000),
+            customIntervalDays = safeCustomDays,
+            preferredTimeMinutes = safePreferredMinutes,
+            birthdayMonth = bMonth,
+            birthdayDay = bDay,
+            birthdayYear = bYear,
             nextReminderAt = computedNext,
             updatedAt = now
         )
-        contactDao.upsertContact(toSave)
 
-        if (syncBirthdayOccasion && toSave.birthdayMonth in 1..12 && toSave.birthdayDay in 1..31) {
-            val existingBirthdays = occasionDao.getAllOccasionsSnapshot()
-                .filter { it.contactId == toSave.id && it.occasionType == OccasionType.BIRTHDAY.name }
-            val firstName = toSave.fullName.substringBefore(" ").ifBlank { toSave.fullName }
-            val occasion = if (existingBirthdays.isNotEmpty()) {
-                existingBirthdays.first().copy(
-                    contactName = toSave.fullName,
-                    title = "$firstName's Birthday",
-                    month = toSave.birthdayMonth,
-                    day = toSave.birthdayDay,
-                    year = toSave.birthdayYear
-                )
-            } else {
-                SpecialOccasionEntity(
+        runInTransaction {
+            contactDao.upsertContact(toSave)
+
+            if (syncBirthdayOccasion && toSave.birthdayMonth in 1..12 && toSave.birthdayDay in 1..31) {
+                val existingBirthday = occasionDao.getOccasionForContactAndType(
                     contactId = toSave.id,
-                    contactName = toSave.fullName,
-                    title = "$firstName's Birthday",
-                    occasionType = OccasionType.BIRTHDAY.name,
-                    month = toSave.birthdayMonth,
-                    day = toSave.birthdayDay,
-                    year = toSave.birthdayYear,
-                    advanceReminderDays = 1
+                    occasionType = OccasionType.BIRTHDAY.name
                 )
+                val firstName = toSave.fullName.substringBefore(" ").ifBlank { toSave.fullName }
+                val occasion = if (existingBirthday != null) {
+                    existingBirthday.copy(
+                        contactName = toSave.fullName,
+                        title = "$firstName's Birthday".take(120),
+                        month = toSave.birthdayMonth,
+                        day = toSave.birthdayDay,
+                        year = toSave.birthdayYear
+                    )
+                } else {
+                    SpecialOccasionEntity(
+                        contactId = toSave.id,
+                        contactName = toSave.fullName,
+                        title = "$firstName's Birthday".take(120),
+                        occasionType = OccasionType.BIRTHDAY.name,
+                        month = toSave.birthdayMonth,
+                        day = toSave.birthdayDay,
+                        year = toSave.birthdayYear,
+                        advanceReminderDays = 1
+                    )
+                }
+                occasionDao.upsertOccasion(occasion)
             }
-            occasionDao.upsertOccasion(occasion)
         }
         return toSave
     }
@@ -138,9 +166,11 @@ class KinoraRepository(
     }
 
     suspend fun deleteContact(contactId: String) {
-        contactDao.deleteContactById(contactId)
-        logDao.deleteLogsForContact(contactId)
-        occasionDao.deleteOccasionsForContact(contactId)
+        runInTransaction {
+            contactDao.deleteContactById(contactId)
+            logDao.deleteLogsForContact(contactId)
+            occasionDao.deleteOccasionsForContact(contactId)
+        }
     }
 
     suspend fun recordCommunication(
@@ -155,15 +185,13 @@ class KinoraRepository(
             contactId = contact.id,
             contactName = contact.fullName,
             timestamp = now,
-            channel = channel,
-            notes = notes.trim(),
-            followUpDate = followUpDate,
-            followUpNote = followUpNote.trim(),
+            channel = channel.trim().ifBlank { CommChannel.PHONE_CALL.name }.take(30),
+            notes = notes.trim().take(1000),
+            followUpDate = followUpDate.coerceAtLeast(0L),
+            followUpNote = followUpNote.trim().take(500),
             followUpDone = false,
             createdAt = now
         )
-        logDao.upsertLog(log)
-
         val nextReminder = calculateNextReminderMillis(
             fromMillis = now,
             frequency = contact.frequency,
@@ -172,18 +200,60 @@ class KinoraRepository(
             preferredDaysOfWeek = contact.preferredDaysOfWeek,
             includeTodayIfFuture = false
         )
-        contactDao.upsertContact(
-            contact.copy(
-                lastContactedAt = now,
-                nextReminderAt = nextReminder,
-                snoozedUntil = null,
-                updatedAt = now
+        runInTransaction {
+            logDao.upsertLog(log)
+            contactDao.upsertContact(
+                contact.copy(
+                    lastContactedAt = now,
+                    nextReminderAt = nextReminder,
+                    snoozedUntil = null,
+                    updatedAt = now
+                )
             )
-        )
+        }
+    }
+
+    suspend fun scheduleSmartFollowUp(
+        contact: ContactEntity,
+        targetReminderAt: Long,
+        followUpNote: String
+    ) {
+        val cleanTarget = targetReminderAt.coerceAtLeast(System.currentTimeMillis() + 60_000L)
+        val cleanNote = followUpNote.trim().take(500)
+        runInTransaction {
+            contactDao.upsertContact(
+                contact.copy(
+                    snoozedUntil = null,
+                    nextReminderAt = cleanTarget,
+                    updatedAt = System.currentTimeMillis()
+                )
+            )
+            val latestLog = logDao.getLatestLogForContact(contact.id)
+            if (latestLog != null) {
+                logDao.attachFollowUpToLog(
+                    logId = latestLog.id,
+                    followUpDate = cleanTarget,
+                    followUpNote = cleanNote
+                )
+            } else {
+                logDao.upsertLog(
+                    CommunicationLogEntity(
+                        contactId = contact.id,
+                        contactName = contact.fullName,
+                        timestamp = System.currentTimeMillis(),
+                        channel = contact.preferredChannel,
+                        notes = "Follow-up reminder scheduled",
+                        followUpDate = cleanTarget,
+                        followUpNote = cleanNote,
+                        followUpDone = false
+                    )
+                )
+            }
+        }
     }
 
     suspend fun snoozeReminder(contact: ContactEntity, snoozeMillis: Long) {
-        val target = System.currentTimeMillis() + snoozeMillis
+        val target = System.currentTimeMillis() + snoozeMillis.coerceAtLeast(60_000L)
         contactDao.upsertContact(
             contact.copy(
                 snoozedUntil = target,
@@ -197,7 +267,7 @@ class KinoraRepository(
         contactDao.upsertContact(
             contact.copy(
                 snoozedUntil = null,
-                nextReminderAt = newReminderAt,
+                nextReminderAt = newReminderAt.coerceAtLeast(0L),
                 updatedAt = System.currentTimeMillis()
             )
         )
@@ -208,7 +278,23 @@ class KinoraRepository(
     }
 
     suspend fun saveOccasion(occasion: SpecialOccasionEntity) {
-        occasionDao.upsertOccasion(occasion)
+        val cleanName = occasion.contactName.trim().take(80)
+        val cleanTitle = occasion.title.trim().take(120)
+        require(cleanName.isNotEmpty() && cleanTitle.isNotEmpty()) {
+            "Occasion contact name and title must not be blank."
+        }
+        require(isValidCalendarDate(occasion.month, occasion.day, occasion.year)) {
+            "Occasion date is not a valid calendar date."
+        }
+        occasionDao.upsertOccasion(
+            occasion.copy(
+                contactName = cleanName,
+                title = cleanTitle,
+                year = occasion.year.coerceIn(0, 2100),
+                advanceReminderDays = occasion.advanceReminderDays.coerceIn(0, 30),
+                notes = occasion.notes.trim().take(500)
+            )
+        )
     }
 
     suspend fun deleteOccasion(occasionId: String) {
@@ -216,7 +302,17 @@ class KinoraRepository(
     }
 
     suspend fun saveAiItem(item: SavedAiItemEntity) {
-        savedAiDao.upsertSavedItem(item)
+        val content = item.content.trim().take(2000)
+        if (content.isEmpty()) return
+        savedAiDao.upsertSavedItem(
+            item.copy(
+                itemType = item.itemType.trim().ifBlank { "MESSAGE" }.take(40),
+                contactName = item.contactName?.trim()?.takeIf { it.isNotEmpty() }?.take(80),
+                category = item.category.trim().ifBlank { "General" }.take(60),
+                tone = item.tone?.trim()?.takeIf { it.isNotEmpty() }?.take(60),
+                content = content
+            )
+        )
     }
 
     suspend fun deleteAiItem(id: String) {
@@ -224,7 +320,7 @@ class KinoraRepository(
     }
 
     suspend fun addCustomCategory(name: String) {
-        val trimmed = name.trim()
+        val trimmed = name.trim().take(50)
         if (trimmed.isNotEmpty()) {
             customCategoryDao.upsertCategory(CustomCategoryEntity(name = trimmed))
         }
@@ -245,19 +341,28 @@ class KinoraRepository(
     }
 
     suspend fun restoreSnapshot(snapshot: CloudBackupSnapshot) {
-        contactDao.upsertContacts(snapshot.contacts)
-        logDao.upsertLogs(snapshot.logs)
-        occasionDao.upsertOccasions(snapshot.occasions)
-        savedAiDao.upsertSavedItems(snapshot.savedAiItems)
+        val validContacts = snapshot.contacts.filter { it.fullName.isNotBlank() }
+        val validOccasions = snapshot.occasions.filter {
+            it.contactName.isNotBlank() && it.title.isNotBlank() && isValidCalendarDate(it.month, it.day, it.year)
+        }
+        val validAi = snapshot.savedAiItems.filter { it.content.isNotBlank() }
+        runInTransaction {
+            contactDao.upsertContacts(validContacts)
+            logDao.upsertLogs(snapshot.logs)
+            occasionDao.upsertOccasions(validOccasions)
+            savedAiDao.upsertSavedItems(validAi)
+        }
     }
 
     suspend fun clearAllLocalData() {
-        contactDao.deleteAllContacts()
-        logDao.deleteAllLogs()
-        occasionDao.deleteAllOccasions()
-        savedAiDao.deleteAllSavedItems()
-        customCategoryDao.deleteAllCategories()
-        dailyChallengeDao.deleteAllCompletions()
+        runInTransaction {
+            contactDao.deleteAllContacts()
+            logDao.deleteAllLogs()
+            occasionDao.deleteAllOccasions()
+            savedAiDao.deleteAllSavedItems()
+            customCategoryDao.deleteAllCategories()
+            dailyChallengeDao.deleteAllCompletions()
+        }
     }
 
     suspend fun exportAllDataAsJson(): String {
@@ -265,6 +370,8 @@ class KinoraRepository(
         val logs = logDao.getAllLogsSnapshot()
         val occasions = occasionDao.getAllOccasionsSnapshot()
         val aiItems = savedAiDao.getAllSavedItemsSnapshot()
+        val categories = customCategoryDao.getAllCategoriesSnapshot()
+        val challenges = dailyChallengeDao.getAllCompletionsSnapshot()
 
         val root = JSONObject().apply {
             put("app", "KINORA")
@@ -278,9 +385,19 @@ class KinoraRepository(
                         put("relationshipCategory", c.relationshipCategory)
                         put("preferredChannel", c.preferredChannel)
                         put("frequency", c.frequency)
+                        put("customIntervalDays", c.customIntervalDays)
+                        put("preferredTimeMinutes", c.preferredTimeMinutes)
+                        put("preferredDaysOfWeek", c.preferredDaysOfWeek)
+                        put("birthdayMonth", c.birthdayMonth)
+                        put("birthdayDay", c.birthdayDay)
+                        put("birthdayYear", c.birthdayYear)
                         put("location", c.location)
+                        put("preferredLanguage", c.preferredLanguage)
                         put("personalNotes", c.personalNotes)
                         put("isFavorite", c.isFavorite)
+                        put("notificationsEnabled", c.notificationsEnabled)
+                        put("lastContactedAt", c.lastContactedAt)
+                        put("nextReminderAt", c.nextReminderAt)
                     })
                 }
             })
@@ -288,11 +405,14 @@ class KinoraRepository(
                 logs.forEach { l ->
                     put(JSONObject().apply {
                         put("id", l.id)
+                        put("contactId", l.contactId)
                         put("contactName", l.contactName)
                         put("timestamp", l.timestamp)
                         put("channel", l.channel)
                         put("notes", l.notes)
+                        put("followUpDate", l.followUpDate)
                         put("followUpNote", l.followUpNote)
+                        put("followUpDone", l.followUpDone)
                     })
                 }
             })
@@ -300,12 +420,15 @@ class KinoraRepository(
                 occasions.forEach { o ->
                     put(JSONObject().apply {
                         put("id", o.id)
+                        put("contactId", o.contactId)
                         put("contactName", o.contactName)
                         put("title", o.title)
                         put("occasionType", o.occasionType)
                         put("month", o.month)
                         put("day", o.day)
                         put("year", o.year)
+                        put("advanceReminderDays", o.advanceReminderDays)
+                        put("notes", o.notes)
                     })
                 }
             })
@@ -314,8 +437,27 @@ class KinoraRepository(
                     put(JSONObject().apply {
                         put("id", a.id)
                         put("itemType", a.itemType)
+                        put("contactName", a.contactName)
                         put("category", a.category)
+                        put("tone", a.tone)
                         put("content", a.content)
+                    })
+                }
+            })
+            put("customCategories", JSONArray().apply {
+                categories.forEach { cat ->
+                    put(JSONObject().apply {
+                        put("id", cat.id)
+                        put("name", cat.name)
+                    })
+                }
+            })
+            put("dailyChallengeCompletions", JSONArray().apply {
+                challenges.forEach { ch ->
+                    put(JSONObject().apply {
+                        put("dateKey", ch.dateKey)
+                        put("challengeTitle", ch.challengeTitle)
+                        put("completedAt", ch.completedAt)
                     })
                 }
             })
@@ -333,6 +475,20 @@ class KinoraRepository(
             "Send a message of encouragement to someone." to "Lift up a friend or relative walking through a busy season.",
             "Thank someone who made a difference in your life." to "Share one specific memory you still cherish."
         )
+
+        fun isValidCalendarDate(month: Int, day: Int, year: Int = 0): Boolean {
+            if (month !in 1..12) return false
+            val maxDay = when (month) {
+                2 -> if (year > 0 && !isLeapYear(year)) 28 else 29
+                4, 6, 9, 11 -> 30
+                else -> 31
+            }
+            return day in 1..maxDay
+        }
+
+        private fun isLeapYear(year: Int): Boolean {
+            return (year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)
+        }
 
         fun todayDateKey(nowMillis: Long = System.currentTimeMillis()): String {
             val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
@@ -367,7 +523,6 @@ class KinoraRepository(
             val completedSet = completions.map { it.dateKey }.toSet()
             val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
             var streak = 0
-            // Start from today if completed, otherwise check yesterday so missing today doesn't punish prematurely
             if (!completedSet.contains(todayDateKey(cal.timeInMillis))) {
                 cal.add(Calendar.DAY_OF_YEAR, -1)
             }
@@ -419,7 +574,6 @@ class KinoraRepository(
                 .toSet()
             if (preferred.isEmpty()) return cal.timeInMillis
 
-            // Calendar.DAY_OF_WEEK: Sun=1..Sat=7 -> ISO Mon=1..Sun=7
             for (offset in 0..7) {
                 val isoDay = when (cal.get(Calendar.DAY_OF_WEEK)) {
                     Calendar.MONDAY -> 1
@@ -449,6 +603,7 @@ class KinoraRepository(
             }
             val target = Calendar.getInstance().apply {
                 timeInMillis = today.timeInMillis
+                set(Calendar.DAY_OF_MONTH, 1)
                 set(Calendar.MONTH, month - 1)
                 set(Calendar.DAY_OF_MONTH, day.coerceAtMost(getActualMaximum(Calendar.DAY_OF_MONTH)))
             }
@@ -457,7 +612,8 @@ class KinoraRepository(
                 target.set(Calendar.DAY_OF_MONTH, day.coerceAtMost(target.getActualMaximum(Calendar.DAY_OF_MONTH)))
             }
             val diffMs = target.timeInMillis - today.timeInMillis
-            return (diffMs / (24L * 60L * 60L * 1000L)).toInt()
+            // Add 12 hours before integer division so spring/autumn DST transitions never shift days by 1
+            return ((diffMs + 12L * 60L * 60L * 1000L) / (24L * 60L * 60L * 1000L)).toInt()
         }
 
         fun computeAnalytics(
@@ -489,7 +645,6 @@ class KinoraRepository(
                 ((onTrack.toFloat() / contacts.size) * 100f).toInt().coerceIn(0, 100)
             }
 
-            // 7-day bar counts (oldest -> today)
             val dayLabels = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
             val weeklyBars = (6 downTo 0).map { daysAgo ->
                 val dayCal = Calendar.getInstance().apply {
