@@ -252,9 +252,9 @@ private class FakeSavedAiDao : SavedAiDao {
   override suspend fun upsertSavedItem(item: SavedAiItemEntity) {
     items.value = items.value.filterNot { it.id == item.id } + item
   }
-  override suspend fun upsertSavedItems(itemsList: List<SavedAiItemEntity>) {
-    val ids = itemsList.map { it.id }.toSet()
-    items.value = items.value.filterNot { it.id in ids } + itemsList
+  override suspend fun upsertSavedItems(items: List<SavedAiItemEntity>) {
+    val ids = items.map { it.id }.toSet()
+    this.items.value = this.items.value.filterNot { it.id in ids } + items
   }
   override suspend fun deleteSavedItemById(id: String) { items.value = items.value.filterNot { it.id == id } }
   override suspend fun deleteAllSavedItems() { items.value = emptyList() }
